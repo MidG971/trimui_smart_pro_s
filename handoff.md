@@ -827,3 +827,24 @@ Raw dmesg with the DSI-DUMP/TCON-DUMP lines saved at `bringup/dmesg-2026-11-27-d
   4. Open items: fb0/blank auto-flip to 4 at t≈42 s; fan lowest-speed spin + LED at boot (GH issue docs); shutdown→auto-reboot quirk (only when not on USB charger).
 - load-gpu.sh on device: `insmod $M/panel-trimui-smart-pro-s.ko probe_en=1 init_hs=0 mode_clock=62000`.
 - Deploy procedure: scp .c → compiler /root/rebase-7.4-rc1/drivers/gpu/drm/sun4i/, rm .o/.cmd/.ko, `make -j16 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- modules`, scp sun8i-mixer.ko → device /lib/modules/7.4.0-rc1-dirty/, tar czf /boot/mods.tgz, sysrq-b reboot. Never rebuild Image.
+
+## Addendum 49 (2026-11-28 ~23:50: full review of ut-slayer's 0001-0078 patch set; plan for next session)
+
+Source: /home/dio/Downloads/ut-slayer-private/extracted/trimui-smart-pro-s-patches-7.2/ (todos/ = 0001-0078). His sun55i_de backend itself is public at github.com/ut-slayer/orangepi-4a-mainline (patches/, 6.18).
+
+**Key correction found by the review — the mux encodings are chn_id-space, the register bases are hw-channel-space:**
+- Stock full dump (docs/STOCK-DE-DISPLAY-FULLDUMP-2026-10-22.txt): active OVL block is **0x05101000** (attctl=0xFF008003, mbsize=0x02CF04FF, pitch=0x1400, 0x05101018=0xFF000000); phys6 block 0x051c1000 is ALL ZERO in stock. DE2TCON 0x05008010=0x000032F1, UCH2CORE 0x05008024=0, PORT2CHN 0x05008028=**0x000A9810**, BLD ROUT 0x05281080=**0x00FFFFF0**.
+- So: register bases 0x101000 (hw ch 0) are RIGHT (my phys0 rewrite), but PORT2CHN nibble for port2 must stay **8** (chn_id 6 + 2), not 2. **FIXED in /tmp/w74/sun55i_de.c: port2chn = (0<<0)|(1<<4)|(8<<8)|(9<<12)|(0xa<<16) = 0x000a9810** (the build deployed in Addendum 48 had 0xa9210 — wrong). UCH2CORE=0 and ROUT=0x00fffff0 already match stock. layer->channel=0 vs PHYS_CHN=0 check OK.
+
+**What we already have from ut's display patches (verified in /tmp/w74):** 0011 (DCLK_EN 0xf<<28|div1, sun4i_tcon.c:747), 0035 (dclk /1 explicit, block_space 84, start_delay 315, :753/:867), 0055 (BASIC1-3 + clk_delay 2 in DSI mode, :675-700), 0037 (exact line: hsa=2/hbp=254/hfp=84 + 4-lane vblk pad, sun6i_mipi_dsi.c:765), 0033 init_in_command_mode, 0052 video_start_wait_ms=100, 0053 panel_enable_after_video, 0077/0078 (trigger mode → FRAME_DONE, arm at IRQ without beam gate, sun55i_de.c:2214). NOT yet in: 0061 (count only TRI_FINISH in trigger mode — we count VBLANK_INT, both fire 1/frame so rate is fine), 0074/0075/0076 (arm-target/trailing-blanking/measured-line-period — moot in trigger mode since we arm at TRI_FINISH), 0036 (park disp1 0x32f1 — stock already has 0x32f1, we only rewrite disp0 nibble; low priority), 0013/0067 (tcon-top DSI gate bit17 — we have a523 gate handling already), 0065 (leave DE top muxes alone).
+
+**Most likely root cause of grey+scanlines (ut 0078 commit msg: "cursor drawn half moved and then grey stripes below it"):** arms landing mid-transfer in trigger mode. We already adopted 0077/0078; next step is to verify on device that arms only happen at TRI_FINISH (dbg_arm_now vs arm_gated/arm_forced counters) and that PORT2CHN=0xa9810 (not 0xa9210) is what fixes the routing.
+
+**Fan/LEDs (open items) — ut's DTS facts:** fan = PWM0 ch10 on PB6, 40 us period (25 kHz), PWM_POLARITY_INVERTED, 32 cooling levels, trips on big-cluster + GPU zones (0005); RGB LEDs = 17-LED chain on PH19 LEDC mux 5, led_count=17, output_mode RGB, t0h/t0l/t1h/t1l = 400/850/800/450 ns, LED_RGB_MODE=2, powered by PK18 (led_5v) + PK15 (reg_5v) (0040); PK pins for UART5/7 RX + PWM0 ch7 (0025 — note 0005 says ch10/PB6, 0025 mentions PWM0 ch7 on PK; verify against vendor DT dump in repo docs).
+
+**NEXT SESSION PLAN (in order):**
+1. Rebuild sun8i-mixer.ko with the port2chn=0xa9810 fix (files in /tmp/w74), deploy, reboot; user watches cold boot. Check `dmesg | grep "port2chn_mux"` → must print 000a9810.
+2. On device: poke peek 0x05008024/0x05008028/0x05281080 → expect 0 / 0xa9810 / 0xfffff0; check OVL block 0x0510100c attctl=ff000403-ish vs stock 0x05101000=0xFF008003; DSI 2f0=0x00300002; fb fill white; ask user what the glass shows.
+3. If still grey+scanlines: check arm counters (arm_gated/arm_forced should be 0 in trigger mode), TRI_FINISH counting (0061), and diff every DE33/TCON/DSI reg vs docs/STOCK-DE-DISPLAY-FULLDUMP-2026-10-22.txt systematically (script the diff).
+4. Then fan (0005 DT + thermal trips) and LEDs (0040 DT + PK18/PK15 supplies) — build dtb, deploy.
+5. Gmail thread 1a21532031d610b3 reply only when the port is verified; keep 0057/0058-derived code out of public commits; keep ut's From:/Signed-off-by if any of his patches go upstream.
