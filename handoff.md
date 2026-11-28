@@ -848,3 +848,8 @@ Source: /home/dio/Downloads/ut-slayer-private/extracted/trimui-smart-pro-s-patch
 3. If still grey+scanlines: check arm counters (arm_gated/arm_forced should be 0 in trigger mode), TRI_FINISH counting (0061), and diff every DE33/TCON/DSI reg vs docs/STOCK-DE-DISPLAY-FULLDUMP-2026-10-22.txt systematically (script the diff).
 4. Then fan (0005 DT + thermal trips) and LEDs (0040 DT + PK18/PK15 supplies) — build dtb, deploy.
 5. Gmail thread 1a21532031d610b3 reply only when the port is verified; keep 0057/0058-derived code out of public commits; keep ut's From:/Signed-off-by if any of his patches go upstream.
+
+## Addendum 50 (2026-11-28 ~23:40: port2chn=0xa9810 fix built; device down, deploy pending)
+
+- Rebuilt with the corrected port2chn `(0<<0)|(1<<4)|(8<<8)|(9<<12)|(0xa<<16)` = 0x000a9810 in /tmp/w74/sun55i_de.c:1118. `sun8i-mixer.ko` (389792 B, built 2026-11-28 22:23) is on compiler-rock3b at /root/rebase-7.4-rc1/drivers/gpu/drm/sun4i/sun8i-mixer.ko. Build clean.
+- Device unreachable at end of session (Tailscale 100.80.96.57 + LAN 192.168.1.93 both down) — **NOT yet deployed**. Next session, with device on: `scp root@compiler-rock3b:/root/rebase-7.4-rc1/drivers/gpu/drm/sun4i/sun8i-mixer.ko root@<dev>:/lib/modules/7.4.0-rc1-dirty/ && ssh root@<dev> 'cd /lib/modules/7.4.0-rc1-dirty && tar czf /boot/mods.tgz . && sync && echo b > /proc/sysrq-trigger'`, wait ~50 s, then `dmesg | grep port2chn_mux` must print **000a9810**.
