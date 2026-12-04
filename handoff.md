@@ -931,3 +931,9 @@ Source: /home/dio/Downloads/ut-slayer-private/extracted/trimui-smart-pro-s-patch
 - boot.img11 (md5 d1d9df65) on p6 /kexec/; LBA 0x1000 currently holds a 256KB-padded dtb (rewrite with 0xff9f version next session).
 - Panel: stock splash shows a white vertical band on the right even in vendor boot (addendum 58) — panel/fb geometry, not our driver.
 - NEXT SESSION: run the recipe above; watch for `Machine model: Trimui Smart Pro S` + [M] markers: hope for card0/fb0 + `white fill done` + solid white panel (handover success).
+
+## Addendum 60 (2026-12-04, upstream A523 THS v7 series spotted in mail — already covered by our port)
+
+- Mail: iuncuim (Mikhail Kalashnikov) "[PATCH v7 0/5] Allwinner: A523: add support for A523 THS0/1 controllers", 2026-12-04, based on 7.4-rc5 (thread 1a240a76015f34b0; v6 lore 20260913145527.18148). Key facts: THS0 = 1 sensor (DRAM), #thermal-sensor-cells=<0>; THS1 = 4 sensors (big/little/GPU/NPU), cells=<1>; separate compatibles (different clocks/IRQs); calibration from TWO nvmem cells; caldata[1] = factory temp; SCALE_BELOW divisor; CAL_COM(5000) via ft_deviation; dts adds zones incl. npu-thermal.
+- Our port already covers this (kernel/patches 0021/0022/0023 from ut-slayer series, committed): two-segment calc_temp (SENSOR_DATA_CODE 1991, low/high offset+scale), GPU->NPU channel trick, 4-sensor calibrate from SID 0x38-0x4c, DDR THS variant ("allwinner,sun55i-a523-ths-ddr"), NPU guard, optional data-ready IRQ (polling fallback). bringup.dts has both ths nodes.
+- Action when upstreaming: diff our 0021-0023 against v7 4/5+5/5 to align naming/cells; no blocker for the display work.
