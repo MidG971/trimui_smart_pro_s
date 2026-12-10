@@ -1165,3 +1165,11 @@ Source: /home/dio/Downloads/ut-slayer-private/extracted/trimui-smart-pro-s-patch
 - LED ring: 17 leds registered (sun50i-a100-ledc 2008000, PH19 muxed to ledc) but physically DARK despite brightness=100 (user: "only status led is on" — the axp charger LED works). LEDC regs: 0x02008000=0x000A00BC 0x...004=0x02A70214 0x...010=0x000000FF. TODO: find LEDC enable bit / why ring dark on handover (worked on SD boot with bringup-new8.dtb).
 - Rotation: NOT an issue on handover — bootloader sets MADCTL (our init seq has 0x36,0x14 but is skipped on takeover; panel keeps bootloader orientation, photos confirm correct). Tisserand orientation patch only matters for cold boot.
 - Display handover = FUNCTIONALLY COMPLETE (img41 + v34). Remaining: LED ring fix, cold-boot (no bootloader pre-init) behavior, GH handoff update for ut.
+
+## Addendum 90 (2026-12-10, img42: DE33 OVL fmt 0x04->0x08 fix built; PAUSE)
+
+- Color-bar test on img41 revealed fine vertical stripes (docs/IMG20261210134942.jpg) on non-uniform content — white fills hid it. Root cause: OVL layer fmt field 0x04 (old BSP enum XRGB8888) misreads the 32bpp fb in DE33; vendor's working layer uses fmt **0x08** (VI0 attctl=0xFF008003 at =>). Fixed in sun55i_de.c sun55i_de_fmt: XRGB8888 -> 0x08. sun8i-mixer.ko rebuilt md5 36a4dc1ea0b759b250b3d505f458b5b3.
+- img42 = modx21 (modx20 + mixer 36a4dc1e) + same init/dtb as img41. boot.img42 md5 45dca4d4c0988521dbeeac0c771caff3 on eMMC /kexec (verified). recipe v35 = v34 + boot.img42. Boot log confirms hw_attctl=ff000803 (fmt 0x08 applied), FIFO 0x2f4=0xF0390000 (healthy fill 0x39), 0 flip timeouts, white fill OK.
+- Visual confirmation of bars on img42 PENDING — user saw "white screen only" when checking (bars were written to fb0 but not visually confirmed; may need re-test next session: boot v35, dd /tmp/f pattern... note /tmp/f is on the DEVICE from previous boot — gone after reboot! Regenerate the bar pattern on the device or push a pattern file).
+- To re-test next session: boot v35 -> shell -> rebuild /tmp/line (8 bars x 90px) + /tmp/f (1280 lines) as in addendum transcript -> dd to /dev/fb0 -> photo.
+- Handoff pushed to GH up to addendum 89 (commit d1acb97).
