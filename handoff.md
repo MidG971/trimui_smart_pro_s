@@ -1183,3 +1183,11 @@ Source: /home/dio/Downloads/ut-slayer-private/extracted/trimui-smart-pro-s-patch
 - bootdelay=30 saved to eMMC env for test sessions (was 3) - RESTORE to 3 before rollout.
 - img46: boot.img46 md5 4f1b4eb8dbde4981e8e7c3ca5a46db4e on eMMC /kexec (verified), recipe v40 /tmp/w74/UBOOT-HANDOVER-CMDS-v40.txt (CMA patch 0x47da5a50/5a64/5a6c). modx22: mixer 69f3ca26, panel aa4c66f4. Handover display = DONE.
 - Lesson: ext4load from hot-inserted SD fails ("Bad device mmc 0") -> bootm on garbage -> u-boot data abort hang; always cold-boot with SD in or mmc rescan first.
+
+## Addendum 92 (2026-12-11 evening, PAUSE - boot logs on panel OK, LED ring next)
+
+- console=tty0 added to bootargs (recipe v41/v42): boot logs render on the panel (photo docs/IMG20261211161521.jpg). The white streak artifact was the fbcon cursor -> vt.global_cursor_default=0 (v42). v43 = bootargs reordered with console=ttyS0,115200 LAST so /dev/console stays on serial (shell via serial) while the panel still shows logs.
+- bootdelay=30 saved on eMMC u-boot env for testing - RESTORE 3 before rollout.
+- GH comment for ut-slayer issue #11 drafted+approved (greeting/goodbye) but NOT posted: GH App 403 on ut's repo, user pastes manually.
+- Recipes v40-v43 in /tmp/w74/UBOOT-HANDOVER-CMDS-v4*.txt; img46 md5 4f1b4eb8... on eMMC /kexec.
+- TODO next: LED ring (17x sun50i-a100-ledc @0x2008000 dark despite brightness=100; regs 0x02008000=0x000A00BC, 0x004=0x02A70214, 0x010=0xFF), cold boot, fan chirp, restore bootdelay=3.
