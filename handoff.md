@@ -1191,3 +1191,9 @@ Source: /home/dio/Downloads/ut-slayer-private/extracted/trimui-smart-pro-s-patch
 - GH comment for ut-slayer issue #11 drafted+approved (greeting/goodbye) but NOT posted: GH App 403 on ut's repo, user pastes manually.
 - Recipes v40-v43 in /tmp/w74/UBOOT-HANDOVER-CMDS-v4*.txt; img46 md5 4f1b4eb8... on eMMC /kexec.
 - TODO next: LED ring (17x sun50i-a100-ledc @0x2008000 dark despite brightness=100; regs 0x02008000=0x000A00BC, 0x004=0x02A70214, 0x010=0xFF), cold boot, fan chirp, restore bootdelay=3.
+
+## Addendum 93 (2026-12-11, img47: LED ring fixed at boot; status)
+
+- LED ring WORKING: init now lights all 17 rgb:indicator-* white (multi_intensity 255 255 255, brightness 64) right after insmod leds-sun50i-a100.ko. Root cause of earlier darkness: nothing drove brightness at boot + LEDC_EN only set during a transfer; sysfs writes trigger the transfer and the ring lights (verified live + at boot on img47). PH19 mux live=2 works (sun55i ledc fn), LEDC clocks on via clk_ignore_unused.
+- img47 md5 f45e2fa2d741c7b5c3dfce6e23104d78 on eMMC /kexec, recipe v44 (= v43 + img47). Boot: panel logs (console=tty0, cursor off), serial shell (ttyS0 last), LEDs white.
+- Remaining plan: wifi on handover image (aic8800 modules+firmware from SD rootfs into initramfs; for now serial-only), cold boot, fan chirp, restore bootdelay=3, ut GH comment (user pastes, App 403).
