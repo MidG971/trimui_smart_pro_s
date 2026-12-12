@@ -1197,3 +1197,9 @@ Source: /home/dio/Downloads/ut-slayer-private/extracted/trimui-smart-pro-s-patch
 - LED ring WORKING: init now lights all 17 rgb:indicator-* white (multi_intensity 255 255 255, brightness 64) right after insmod leds-sun50i-a100.ko. Root cause of earlier darkness: nothing drove brightness at boot + LEDC_EN only set during a transfer; sysfs writes trigger the transfer and the ring lights (verified live + at boot on img47). PH19 mux live=2 works (sun55i ledc fn), LEDC clocks on via clk_ignore_unused.
 - img47 md5 f45e2fa2d741c7b5c3dfce6e23104d78 on eMMC /kexec, recipe v44 (= v43 + img47). Boot: panel logs (console=tty0, cursor off), serial shell (ttyS0 last), LEDs white.
 - Remaining plan: wifi on handover image (aic8800 modules+firmware from SD rootfs into initramfs; for now serial-only), cold boot, fan chirp, restore bootdelay=3, ut GH comment (user pastes, App 403).
+
+## Addendum 94 (2026-12-11, cold-boot probe: panel cold init OK, DSI host side parks)
+
+- Live cold-init test on img47: rmmod panel + insmod force_cold_init=1 init_hs=1 mode_clock=62000 -> panel FULL reset+HS init ran fine ("prepare: init in HS mode", "init replay accum_err=0", post-init RDDPM(0x0a)=0x08 display-on). So the ER68576 cold init sequence itself works under our driver.
+- BUT the DSI host side parks: after the cold path's reset+reconfig, BASIC_CTL1 VIDEO_MODE bit0 gets cleared (0x5508010=0x00030000), FIFO empties (0x55082f4=0), FSM-PARK logged, 3 flip_done timeouts, panel BLACK (backlight only). Manual devmem of VIDEO_MODE doesn't stick (park logic owns it). => cold boot needs the HSD video re-arm after the cold host reconfig (same class of fix as the takeover branch's sun6i_dsi_start(DSI_START_HSD) at encoder_enable), plus DE/TCON cold bring-up. TODO for ut collaboration.
+- Recovery confirmed: reboot via v44 -> takeover boot healthy again (display-on err=0, white fill, shell, LEDs).
