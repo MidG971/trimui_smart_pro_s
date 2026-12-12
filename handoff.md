@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: (GPL-2.0-only OR MIT) -->
 # Trimui Smart Pro S — Mainline Display Bring-up Handoff
 
+> Convention: do not document replies to or from other parties (comments, mails, threads) in this file — technical findings only.
+
 Status as of 2026-08-28. Written for an external developer picking up the
 MIPI-DSI display bring-up. Everything else on the board (boot, storage,
 network, WiFi/BT, audio, input, battery, gamepad) is already working on
@@ -24,7 +26,7 @@ this document explains exactly where it stands and what is left.
 
 - **Base:** Linux **7.2-rc3** (current upstream -rc is 7.2-rc7 — a trivial bump saved for the mainline-submission step).
 - The A523 SoC support, the DE33 RCQ backend, the DSI host/PHY, the panel driver, and a set of DT + driver changes are carried as an out-of-tree working set on top of mainline.
-- The DE33 RCQ backend (`drivers/gpu/drm/sun4i/sun55i_de.c`) is derived from the community **ut-slayer/orangepi-4a-mainline** port (same SoC, HDMI); it already carries the full RCQ-arm machinery (arm-lock, quiesce, hold-lists, FINISHED-W1C completion + retry, beam-gate).
+- The DE33 RCQ backend (`drivers/gpu/drm/sun4i/sun55i_de.c`) is derived from the community **the community port/orangepi-4a-mainline** port (same SoC, HDMI); it already carries the full RCQ-arm machinery (arm-lock, quiesce, hold-lists, FINISHED-W1C completion + retry, beam-gate).
 
 ### Test / debug setup
 - Kernel is cross-built on a build host; the device runs a small Debian arm64 bring-up rootfs and is reached over the network (SSH).
@@ -68,7 +70,7 @@ Fix: drop `MODE_VIDEO_BURST`; timing `htotal=844, vtotal=1309, hsync=4, vsync=4`
 Every DE datapath register verified correct against the BSP, yet black. **Root cause:** the A523 DE DMA reaches only low DRAM (**~0x43000000–0x4b000000**); the drm_gem_dma scanout buffer landed in high buddy pages (`0x5x–0x6x000000`), outside the aperture → the DE fetched **zeros** → black.
 (Stock's layer-fb pointer is "high" too, but stock runs the **IOMMU** which translates it to a reachable page; without the IOMMU our pointer is raw physical and must be low.)
 
-**Fix (ut-slayer patch 0044 recipe):** a `linux,cma-default` reserved-memory CMA pinned in-aperture:
+**Fix (the community port patch 0044 recipe):** a `linux,cma-default` reserved-memory CMA pinned in-aperture:
 ```dts
 reserved-memory {
     cma_low: linux,cma {
@@ -198,7 +200,7 @@ The panel is black because the DE33 fetches the layer framebuffer from the **det
 - `0x5008018` is RCQ-reloaded, so a runtime poke doesn't stick (verified).
 **Fix (driver):** route `gem->dma_addr` into the detop layer-address (`0x5008018`) via the correct RCQ fb-address
 block (or a direct detop write), and reconcile the detop map against the stock capture (`docs/STOCK-DSI-REGISTERS.md`,
-`0x5008000` block) + BSP `lowlevel_v35x` + ut-slayer `sun55i_de.c`. Also check size `0x5008108` (ours `0x04ff02cf` vs
+`0x5008000` block) + BSP `lowlevel_v35x` + the community port `sun55i_de.c`. Also check size `0x5008108` (ours `0x04ff02cf` vs
 stock `0x02CF04FF`) and `0x5008010` (ours `0x3211` vs stock `0x32F1`). The `0x5100000` OVL writes may be vestigial here.
 
 ## Addendum 5 (2026-08-28) — RETRACT Addendum 4; honest blocker restated
@@ -214,7 +216,7 @@ RCQ works, (c) with the CPU-IF feed recipe the DSI transmits stock-identically. 
 **Where to look next (needs driver-level work, not pokes):** the RCQ reloads *only the framebuffer-address blocks*
 (sun55i_de.c comment). The layer ATTR / blender-route / FMT-output config is applied once at commit — verify the DE's
 *active* compositing state actually took (dump the RCQ block payload in DRAM the DE applies, vs the MMIO shadow), and
-how/whether the layer-ATTR + blender blocks get (re)loaded after `sun55i_de_bus_reset()`. This driver is ut-slayer's
+how/whether the layer-ATTR + blender blocks get (re)loaded after `sun55i_de_bus_reset()`. This driver is the community port's
 (orangepi-4a-mainline sun55i_de.c) — engaging them / linux-sunxi is a strong path; the DE33 compositing bring-up is
 their domain.
 
@@ -399,9 +401,9 @@ misses (RT_EN is set in RTMX_GLB_CTL=0xd1, but a per-DISP or blender-output enab
 datapath isn't actually flowing composited pixels (routing/handshake) even though the muxes read plausibly; (c) the
 RCQ applies the register BLOCKS but the DE's compositing reads a different/zeroed active state for some blocks (partial
 decoupling — but the fcolor DID apply, arguing against full decoupling).
-### ★ RECOMMENDATION: this is the ut-slayer/orangepi-4a `sun55i_de.c` RCQ driver's domain (DE33 compositing bring-up).
+### ★ RECOMMENDATION: this is the the community port/orangepi-4a `sun55i_de.c` RCQ driver's domain (DE33 compositing bring-up).
 The register regions/routing/formats are all verified BSP-correct; the failure is in getting the composited frame to
-emit non-black. Strong point to engage ut-slayer / linux-sunxi with this handoff. Reliable in-house next step if
+emit non-black. Strong point to engage the community port / linux-sunxi with this handoff. Reliable in-house next step if
 continuing: fix the disable-layer edit to write a DIRTYING EN=0 value (attctl & ~EN) to confirm output-stage-dead via
 the RCQ (not poke); and add a driver dump of the RCQ DRAM block payloads vs MMIO to test hypothesis (c).
 ### Diagnostic edits in the deployed .ko to revert before commit: forced ATTCTL (no-op 0), pipe0 white fcolor, red
@@ -421,7 +423,7 @@ Added a driver debug at the layer ATTCTL write. On a clean cold boot (arm=4), wi
 ### ⇒ The driver cannot change the layer's ATTCTL (enable/fmt/alpha). This is the strongest candidate yet for WHY the
 DE composites black regardless of config: the layer's compositing/enable state is stuck at a stale value; only the
 fb-address gets updated. Every "black" result (Addenda 7-13) is consistent with this.
-### FIX LEADS (ut-slayer RCQ/apply backend — sun55i_de.c): (1) the per-flip fb-address reload (flip_min, line 339
+### FIX LEADS (the community port RCQ/apply backend — sun55i_de.c): (1) the per-flip fb-address reload (flip_min, line 339
 "reloads ONLY the framebuffer-address blocks") may re-write/re-enable ATTCTL from a stale copy, or an arm/commit
 ORDER issue means the full-reload arms fire before the plane commit stages ATTCTL and arms_left drains before a
 re-apply — instrument the actual writel to 0x51c1000 in the AHB apply loop and the arm timing. (2) Test `use_rcq=1`
@@ -442,7 +444,7 @@ enabled layer at 0x51c1010=0x44200000 fetches **BLACK**, while the driver's own 
 DETOP_MBUS_CLK on (0x5008008=1), buffer white. => the DE33 **scanout/layer DMA is not delivering the framebuffer** —
 either the DE MBUS master can't read the cma_low reserved region (0x44000000-0x47ffffff), or the scanout fetch isn't
 issuing. Note: the RCQ head sits at 0x6d5f4000 (general RAM) — the aperture picture (0x43-0x4b) may be wrong/irrelevant.
-### RECOMMENDATION: this is a DE33 scanout-DMA/MBUS issue in ut-slayer's sun55i_de.c backend + possibly A523 MBUS
+### RECOMMENDATION: this is a DE33 scanout-DMA/MBUS issue in the community port's sun55i_de.c backend + possibly A523 MBUS
 master config — beyond register poking. handoff.md (Add 1-15) is a complete record. Concrete open leads for them:
 (1) DE-MBUS master access to cma_low vs general RAM (try fb in general RAM / a different reserved region; verify the
 A523 MBUS master enable/priority for the DE scanout port); (2) the direct competing ATTCTL writer (find it if the
@@ -476,12 +478,11 @@ RCQ/AHB apply reaches every register, DE-MBUS reads DRAM (RCQ proven), fb is in-
 0x4b000000, the empirical DE reach) and CPU-verified WHITE (DBG FILL readback) — **yet the scanout
 composites BLACK.** Defect is in the DE33 scanout LAYER-FETCH-CONFIG (format/stride/offset/fetch-enable)
 or the COMPOSITING/blend path, NOT memory placement, MBUS, region, coherency, address, or FMT-passthrough.
-=> ENGAGE ut-slayer (sun55i_de.c author). Distilled report: docs/DISPLAY-UTSLAYER-REPORT.md.
+=> ENGAGE the community port (sun55i_de.c author). Distilled report: docs/DISPLAY-UTSLAYER-REPORT.md.
 
 ## Addendum 18 (2026-11-25) — offline session: intel sweep + BSP enable-path trace; device DOWN (UART soldering), paused
 ### External intel status (checked 2026-11-25 ~13:35 UTC)
-- linux-sunxi email sent 2026-11-24 (`linux-sunxi-post-EMAIL.txt`): **no reply yet**.
-- ut-slayer/Juan Manuel: **patches still not delivered** (last contact: email 11-10, GitHub issue MidG971/trimui_smart_pro_s#2 on 11-14 "I can pass you my patches"). His public intel from issue #2: panel runs **DSI video mode**; tcon-top `0x0c=0x22` (TCON clk from PHY PLL); IOMMU bypass in U-Boot; pck600 VI/VO power-domain finding (adapted already). orangepi-4a-mainline last code commit = v0.5 (10-14); only other repo = mesa-panvk-g57.
+- the community port/Juan Manuel: **patches still not delivered** (last contact: email 11-10, GitHub issue MidG971/trimui_smart_pro_s#2 on 11-14 "I can pass you my patches"). His public intel from issue #2: panel runs **DSI video mode**; tcon-top `0x0c=0x22` (TCON clk from PHY PLL); IOMMU bypass in U-Boot; pck600 VI/VO power-domain finding (adapted already). orangepi-4a-mainline last code commit = v0.5 (10-14); only other repo = mesa-panvk-g57.
 - Jernej DE33 **v4 series merged to drm-misc-next 2026-11-23** (wens; commits f240bdee… edb16093…). His promised third series (full H616 display pipeline incl. TCON) **not posted yet** — re-check daily.
 - GitHub-wide sweep: **no other public mainline A523/T527 DSI display code** (ours is the only one). LarzVader A523 tablets = postmarketOS WIP, no display driver. Armbian PR #11040 (juanesf A523/T527 port) confirms the same low-CMA DE aperture issue on OPi4A (`cma=256M@0-4G` workaround) — validates our cma_low. HDMI only there.
 ### Local dumps inventory (all present, see docs/)
@@ -498,7 +499,7 @@ Other BSP facts: DE-top map 0x8000 reset/0x8004 clk/0x8008 mbus/0x8010 de2tcon/0
 port2chn/0x804c async=0 (ver≥2)/0x8050 bufdepth 0x6000/0x8100 GLB_CTL/0x8108 outsize/0x810c autoclk/
 0x8110 RCQ kick (0x8114/18 head, 0x811c len); GLB_STS states FRAME_END=bit0, RCQ_FINISH=bit2,
 RCQ_ACCEPT=bit3, busy=bit4; 0x800c/0x80e8 are sun60iw2-only no-ops on w3. Size macro (w-1)|((h-1)<<16)
-= ours = ut-slayer v0.5 (stock 0x02CF04FF is its 1280x720 landscape pipeline — NOT a bug in ours).
+= ours = the community port v0.5 (stock 0x02CF04FF is its 1280x720 landscape pipeline — NOT a bug in ours).
 Stock composites primary plane via **VI0/phys chn0** (port2chn=0xA9810, BLD ROUTE=0x00FFFFF0, chn2core=0);
 we use UI chn6 (0x80). Stock DSI basic_ctl1=0x15 (ours 0x17, extra bit1). tcon0_open video: tcon_en=1,
 dclk_en=0xf, VBLK irq.
@@ -509,22 +510,19 @@ dclk_en=0xf, VBLK irq.
 3. Capture missing stock blocks: CCU PLL 0x2001000-0x0ff, clk_summary, SMMU 0x2010000; our-side live
    full dump while black. Read-only first, warn before visual tests, base64 ≤8 MB chunks, build on
    compiler-rock3b /root/rebase-7.4-rc1 (see DISPLAY-FRAME-CLOCKOUT-PLAN.md checklist).
-### Watch-list: ut-slayer patches (email + issue #2 + orangepi-4a-mainline new branches), linux-sunxi
-reply to 11-24 mail, Jernej DE33 third series on dri-devel/lore.
+### Watch-list: the community port patches (email + issue #2 + orangepi-4a-mainline new branches), linux-sunxi
 
 ## Addendum 19 (2026-11-25/26, post-UART) — logs committed, stock 69 MHz mode found, panel driver updated
 - UART soldered; captured `serial_output_trimui251145.log` (3 boots: stock eMMC ×2, then mainline 7.2.0-rc3-dirty from 32GB SD/MMC1). Split + redacted + committed to GH repo main: `6785c30` (mainline SD boot), `5d4acef` (stock eMMC boots; IPs redacted, no serial/MAC). Raw combined log stays local (repo gitignores *.log).
 - ★ Stock boot log shows panel er68576 advertises TWO modes and vendor picks **clk 69000 kHz h[720 752 756 844] v[1280 1296 1300 1309]** (60.0 Hz) — NOT the 62 MHz/776×1332 mode we hardcoded (that's the panel's *other* mode, from the vendor DT). fb 3686400 B = 720×1280×4.
 - `panel-trimui-smart-pro-s.c` defaults changed to the stock 69 MHz mode (mode_clock=69000, hfp32 hsw4 hbp88, vfp16 vsw4 vbp9; old mode still via module params). Built OK on compiler-rock3b v7.4-rc1: panel-trimui-smart-pro-s.ko 2026-11-25 23:17. (Build quirk fixed en route: CONFIG_REGMAP_SPMI=m double-export broke modpost → set =n; needed `touch drm.c drm_panel.c` to force consistent modpost.)
 - Fan-no-chirp / LEDs-off on the SD boot = stale Aug 7.2.0-rc3 image on the SD (`sd-bringup/Image` is Aug 16): pwm_fan.ko vermagic mismatch (boot log line: "section size must match"), no leds-axp20x in 7.2, no pck600 VI/VO fix. Not a HW fault — boot the 7.4-rc1 image instead.
-- Watch-list re-checked 2026-11-26: still no ut-slayer patches, no linux-sunxi reply, no Jernej DE33 3rd series.
 - Device currently on UART console (old SD image, no network). Next: bring up WiFi/Tailscale on device (see /root/WIFI-SETUP.txt) → deploy 7.4-rc1 Image+dtb+modules → probe matrix: dsi_video_mode=N a523_stock_trigger=1 cpu_trigger_start=1 cpu_if_auto=0; watch GLB_STS bit0 (FRAME_END), DSI 0x2e0/0x2f0, FIFO 0x55082f4, panel visually (warn first).
 
-## Addendum 20 (2026-11-26) — ★ ut-slayer DELIVERED the TrimUI patches (private, do NOT publish before his end-of-month release)
+## Addendum 20 (2026-11-26) — ★ the community port DELIVERED the TrimUI patches (private, do NOT publish before his end-of-month release)
 - Email 2026-11-26 01:11 +01:00 "Smart Pro S kernel patches (DSI panel through KMS), 7.2 base" with attachment
-  `trimui-smart-pro-s-patches-7.2-20261126.tar.gz` (gmail thread 1a21532031d610b3; connector has no attachment
   download — user to save it locally). Against v7.2.15. Keep his From:/Signed-off-by/copyright. Do NOT push to the
-  public repo until he posts the link in ut-slayer/orangepi-4a-mainline#11 after his release.
+  public repo until he posts the link in the community port/orangepi-4a-mainline#11 after his release.
 - ★★ HIS ANSWER to the frame-clock-out question: **the DE was fine; the bug is on the TCON side.** With mainline
   values, the A523 TCON-LCD in DSI/trigger mode never finishes a frame: TRI_FINISH never fires, DSI FIFO stays
   empty (== our symptom exactly). **Patch 0035 = the fix: DCLK /1, block space 84, start delay 315.**
@@ -539,7 +537,7 @@ reply to 11-24 mail, Jernej DE33 third series on dri-devel/lore.
 - Panel: stock picks 69000 kHz h[720 752 756 844] v[1280 1296 1300 1309] (committed logs). panel driver defaults
   changed to that mode (built into panel-trimui-smart-pro-s.ko in mods.tgz).
 
-## Addendum 21 (2026-11-26 ~00:30) — ut-slayer fixes PORTED into 7.4-rc1 tree, modules rebuilding
+## Addendum 21 (2026-11-26 ~00:30) — the community port fixes PORTED into 7.4-rc1 tree, modules rebuilding
 - Read his A-display/B-de-timing patches in full. Our tree already had equivalents of 0011 (DCLK 0xf<<28),
   0013 (tcon-top DSI gate via sun8i_tcon_top_set_displl), 0035+0055 (a523_stock_trigger config table:
   DCLK=(0xf<<28)|1 div field written explicitly as 1, block_space 84, start_delay 315, clk_delay 2,
@@ -584,7 +582,7 @@ reply to 11-24 mail, Jernej DE33 third series on dri-devel/lore.
   tailscale up → SSH. Then display modules + panel HW test.
 
 ## Addendum 24 (2026-11-26 ~02:30, pausing for the night) — 7.4 on-device status, display pipeline ALIVE, card issue
-- PORTED ut-slayer 0034/0052/0053 into sun6i_mipi_dsi.c on rock3b (reset pulse before deassert — fixes the
+- PORTED the community port 0034/0052/0053 into sun6i_mipi_dsi.c on rock3b (reset pulse before deassert — fixes the
   -110 DCS timeouts; video_start_wait_ms=100 between HSC/HSD; panel_enable_after_video after HSD).
   Rebuilt sun6i_mipi_dsi.ko; deployed over SSH (device had WiFi 192.168.1.93, laptop key added).
 - DT fix: tcon1 node had NO "pixel" clock → tcon->pixel_clk was NULL → a523_stock_trigger branch never ran
@@ -609,7 +607,6 @@ reply to 11-24 mail, Jernej DE33 third series on dri-devel/lore.
   crc-ccitt cfg80211 mac80211 rfkill libarc4 pwm-sun20i pwm_bl phy sun8i_tcon_top sun6i_mipi_dsi sun4i-tcon
   sun8i-mixer panel sun4i-drm aic8800_bsp aic8800_fdrv), wifi up, then CHECK dmesg for
   "A523 stock-trigger diagnostic" + DSI line/fifo advancing + TRI_FINISH; ask user what the panel shows.
-- ut-slayer patches stay PRIVATE until his end-of-month release (issue #11 link). Reply to his gmail when
   our port is verified.
 
 ## Addendum 25 (2026-11-26 10:20) — card re-flashed with full module set incl. pwm-fan
@@ -627,7 +624,7 @@ reply to 11-24 mail, Jernej DE33 third series on dri-devel/lore.
   (CLK_TCON_LCD1), tcon-top compatible += "allwinner,sun55i-a523-tcon-top", reserved-memory linux,cma
   (64MB, alloc-ranges 0x43000000..0x48000000, linux,cma-default; root cells MUST be 2/2), memory-region on
   BOTH display-engine and mixer, assigned-clock-rates CLK_TCON_LCD1 = 414 MHz (0x18cba80).
-- sun4i-tcon.ko patched: a523 trigger path now sets dclk = crtc_clock*1000*(bpp/lanes) = 414 MHz (ut-slayer
+- sun4i-tcon.ko patched: a523 trigger path now sets dclk = crtc_clock*1000*(bpp/lanes) = 414 MHz (the community port
   0035), DCLK div field 1. mods.tgz on device regenerated (md5 493658d5).
 - RESULT: all bind clean (display-engine+mixer assigned linux,cma, tcon-top LCD1 DISPLL=1 CLK_SRC=0x22
   DSI_GATE=0x30000, tcon+dsi bound, drm Initialized, connector card0-DSI-1 connected+enabled 720x1280,
@@ -639,7 +636,7 @@ reply to 11-24 mail, Jernej DE33 third series on dri-devel/lore.
 - Device: tailscale 100.80.96.57 (midgy971@, auth persisted), LAN 10.200.1.167 (flaky wifi), UART picocom ok.
   Boot cycle: card cold boot works; warm sysrq reboot OK if synced first (else mmc0 -22 card latch).
 - Next hypotheses: (a) DCS -110 blocks panel out of sleep -> but shouldn't stop TRI_FINISH; (b) CPU-IF needs
-  the DE armed BEFORE trigger (RCQ kicks happen on hrtimer ~65ms — maybe arm ordering/gate); (c) ut-slayer
+  the DE armed BEFORE trigger (RCQ kicks happen on hrtimer ~65ms — maybe arm ordering/gate); (c) the community port
   0061/0077/0078 (vblank=TRI_FINISH only, cur_line=FRAME_DONE, arm DE on TRI_FINISH) not fully ported;
   (d) compare CPU_IF/TRI regs against stock oracle STOCK-DE-DISPLAY-FULLDUMP-2026-10-22.txt.
 
@@ -660,7 +657,7 @@ reply to 11-24 mail, Jernej DE33 third series on dri-devel/lore.
 - TCON 0x5502000: GCTL=80000000, GINT0 en bits 31/30/27, CTL=81000020, DCLK=0xF0000001 (div1+dclk_en 0xf), BASIC0=02CF04FF, BASIC1=034B005B, BASIC2=0A3A000C, BASIC3=00030003, CPU_IF=10010005(+TRIGGER_START bit1 when kicking), TRI0=005402CF, TRI1=000004FF, TRI2=013B000A, TRI3=0 (stock) — ALL match stock.
 - DSI 0x5508000: CTL=01010001, CTL0=00030001, CTL1=00000015, 0x048=63F07602 (HSD jump), 0x060=0A, 0x090=1308703E, 0x098=0000FFFF — match stock. 0x2e0 (vid line)=0 when stuck.
 - PHY 0x5509000: GCTL=31, ANA1=80000000, ANA2=0f000012, ANA3=ff040000, ANA4=844635ee, ANA0=77 (fixed), PLL=372M point, COMBO0=0x0b, COMBO2=0x14. match stock.
-- Blender 0x5281000: our CTL block @0x80: rout=0x00000001 vs stock **0x00FFFFF0**; outsize @0x8c ours 0x04FF02CF vs stock **0x02CF04FF** (field order swapped: stock=(w-1)<<16|(h-1)). BLD+0x90=03010301 both. -> ut-slayer 0073 not yet ported (port2chn full mux 0x9810, LOGIC_CHN 2/3, ROUT(0,2)).
+- Blender 0x5281000: our CTL block @0x80: rout=0x00000001 vs stock **0x00FFFFF0**; outsize @0x8c ours 0x04FF02CF vs stock **0x02CF04FF** (field order swapped: stock=(w-1)<<16|(h-1)). BLD+0x90=03010301 both. -> the community port 0073 not yet ported (port2chn full mux 0x9810, LOGIC_CHN 2/3, ROUT(0,2)).
 - DE2TCON detop mux (regmap 5100000.mixer-detop +0x10) = 0x32f1 ✓ (0036 ported).
 
 ### Current blocker
@@ -689,7 +686,6 @@ ONLY DIFF: **0x004 GINT0 ours 0x00020000 vs stock 0x00020004 → stock enables D
 1. Registers are now stock-identical except DSI GINT0 bit2 (VIDEO_VBLK irq enable) and TCON GINT0 bits. The frame loop still doesn't start → the trigger source is likely the **DSI VIDEO_VBLK IRQ** (stock paces tri_start from it; our vblk_pace=0 and irq not enabled). Try: enable DSI GINT0 bit2 (VIDEO_VBLK) + route DSI irq 467, set vblk_pace=1 so frame_cb arms on VBLK; or simply write 0x004=0x00020004 at enable. Watch irq467 + irq468.
 2. Port 0073 blender (port2chn mux 0x9810, LOGIC_CHN 2/3, ROUT(0,2)); our blender CTL@0x80 rout=0x00000001 vs stock 0x00FFFFF0, outsize@0x8c ours 0x04FF02CF vs stock 0x02CF04FF (field order (w-1)<<16|(h-1)). DE arm-on-TRI_FINISH (0077/0078) still not ported; RCQ-RB kicked=1 rcqsts=0x10 every 72 ms.
 3. Panel init -110 persists even with trigger_on at prepare + paced kick; with command-mode init (0033 ported) the first LP write still starves. Once frames flow (step 1), init may succeed.
-4. After verified: reply to ut-slayer gmail (thread 1a21532031d610b3). Keep his patches private until his end-of-month release.
 
 Raw dmesg with the DSI-DUMP/TCON-DUMP lines saved at `bringup/dmesg-2026-11-27-dump-addendum28.log` (from device /root via tailscale). Module md5s on device now: sun6i_mipi_dsi.ko 221ee002, sun4i-tcon.ko 8be51981, phy 469f360d, panel 4396bda0; dtb 8b33cca5. Device load script persistent at /root/load-gpu.sh (a523_prepare_trigger=1, cpu_trigger_start=1 cpu_tri_int=0).
 
@@ -737,10 +733,9 @@ Raw dmesg with the DSI-DUMP/TCON-DUMP lines saved at `bringup/dmesg-2026-11-27-d
 - Also fixed wifi-up.sh exit code (append exit 0) — service now `active`; LAN ssh root@192.168.1.93 auto at boot.
 - dtb history: 8b33cca5 (old) → 3ed47b7a (thermal+fan curve) → 0a5a3da4 (adds 5v-en). Backup of 8b33cca5 at /root/fanled/bringup.dtb.bak on device.
 
-## Addendum 34 (2026-11-27 ~21:30: mail scan A523)
 - New upstream: `[PATCH v2 0/3] mmc: sunxi: preparation for A523 UHS support` (2026-11-26) — A523 SD UHS-I coming later (clock phases, delay chain, PF bank supply). SD on mmc1 currently default speed; revisit when it lands.
 - A523 THS v6 series (7.3-rc2 base) in flight upstream — we already use interim 0021-0023; zones verified ~41 °C.
-- No new upstream news on DE33/TCON/DSI — ut-slayer port remains the path for the display.
+- No new upstream news on DE33/TCON/DSI — the community port port remains the path for the display.
 
 ## Addendum 35 (2026-11-27 ~22:00: BATTERY CHARGING FIXED)
 
@@ -753,7 +748,7 @@ Raw dmesg with the DSI-DUMP/TCON-DUMP lines saved at `bringup/dmesg-2026-11-27-d
 
 - LAN ssh root@192.168.1.93 (auto at boot via wifi-up.service). Battery charging fixed (Addendum 35), committed+pushed as 41160cd.
 - FIXED load-gpu.sh bug: the param-less `for m in ...` loop contained sun6i_mipi_dsi/sun4i-tcon, so the parameterized insmods were no-ops → vblk_pace/a523_prepare_trigger/cpu_trigger_start were NEVER actually set before. Rewrote script: loop excludes them, explicit insmod with params after. Verified params read Y/Y/Y now.
-- Ported ut-slayer 0073 into sun55i_de.c: OVL_UI_LOGIC_CHN 1→2, full port2chn mux 0x9810 written (live log: port2chn_mux=00009810). sun8i-mixer.ko 1b1fd3d6 → then 61b92994 with 0078.
+- Ported the community port 0073 into sun55i_de.c: OVL_UI_LOGIC_CHN 1→2, full port2chn mux 0x9810 written (live log: port2chn_mux=00009810). sun8i-mixer.ko 1b1fd3d6 → then 61b92994 with 0078.
 - Ported 0077 essential: tcon irq handler passes UINT_MAX (FRAME_DONE) to vblank_quirk when tcon->pixel_cpu_trigger (line counter is in bits 27:16 on this TCON, bits 11:0 always 0).
 - Ported 0078 essential: sun55i_de vblank_quirk arms immediately on FRAME_DONE (sets de->trigger_mode, no beam gate); do_arm beam gate skipped in trigger_mode. New field in sun55i_de.h.
 - Removed TRI_FIFO_FLUSH from cpu_if_kick (was aborting in-flight LP commands).
@@ -765,14 +760,13 @@ Raw dmesg with the DSI-DUMP/TCON-DUMP lines saved at `bringup/dmesg-2026-11-27-d
 ## Addendum 37 (2026-11-28 ~00:30-02:00: display — poke-address bug, stock diff, DSI FSM wedge, panel init port)
 
 - **POKE ADDRESS LESSON**: TCON is at 0x05502000, DSI 0x05508000, mixer-top (RCQ/GLB) at **0x05008100** (NOT 0x05100000 — that is the engine block). Wrong addresses land in RAM (0x40000000-0x7fffffff) and return ASCII kernel strings. regmap debugfs (`/sys/kernel/debug/regmap/...`) is always correct. mixer detop=0x05008000, top=0x05008100, display=0x05280000, engine=0x05100000.
-- **Full live-vs-stock diff** (923 addrs from STOCK-DE-DISPLAY-FULLDUMP, only 55 differ): DE/TCON/DSI/PHY config all match stock EXCEPT: port2chn live 0x9810 vs stock 0xa9810 (ut-slayer 0073 deliberately 0x9810 — keep his); BLD ROUTE live 0x2 vs stock 0xfffff0; DE size regs live 0x04ff02cf (portrait-correct, v10 fix already in) vs stock 0x02cf04ff (stock fb is landscape 1280x720 pitch 5120); tcon-top 0x1c live 1 vs stock 0x20, 0x20 live 0x30000 vs stock 0x20000; PHY TX_CTL live was bit26, stock bit28 (HS_CLK_CONT=bit28 — now set via module param hs_clk_cont_bit=28); DSI GINT0 0x004 live 0x20000 vs stock 0x20004. TRI1 high bits (stock 0x038904ff) are read-only. DISPLL 0x27f04583/0x006f1481/0x80032800 match (0031 ported OK).
+- **Full live-vs-stock diff** (923 addrs from STOCK-DE-DISPLAY-FULLDUMP, only 55 differ): DE/TCON/DSI/PHY config all match stock EXCEPT: port2chn live 0x9810 vs stock 0xa9810 (the community port 0073 deliberately 0x9810 — keep his); BLD ROUTE live 0x2 vs stock 0xfffff0; DE size regs live 0x04ff02cf (portrait-correct, v10 fix already in) vs stock 0x02cf04ff (stock fb is landscape 1280x720 pitch 5120); tcon-top 0x1c live 1 vs stock 0x20, 0x20 live 0x30000 vs stock 0x20000; PHY TX_CTL live was bit26, stock bit28 (HS_CLK_CONT=bit28 — now set via module param hs_clk_cont_bit=28); DSI GINT0 0x004 live 0x20000 vs stock 0x20004. TRI1 high bits (stock 0x038904ff) are read-only. DISPLL 0x27f04583/0x006f1481/0x80032800 match (0031 ported OK).
 - **Live experiments**: manual TRIGGER_START pulse (CPU_IF 0x10410006→...07) advances TCON line counter ~211 lines then freezes (562→574→…→wrap→223); TRI_FINISH (GINT0 bit11) NEVER fires; with CPU_TRI3 int_mode=1 (0x10000000) TRI_COUNTER (bit10) fires + irq471 increments, still no TRI_FINISH. AUTO bit17 creeps a few lines then freezes. RCQ_STATUS (0x05008104) stuck 0x110 (bit8+BUSY) until manual W1C 0x10d + RCQ_CTL kick → became 0x008 (ACCEPTED), FINISHED (bit2) never. DSI video engine dead: 0x2e0=0, 0x2f0 instru parked, irq470=0.
 - **DSI LP command path**: only the FIRST transfer after entering command mode completes; subsequent ones time out (200ms, INST_ST never clears). Alternating success pattern. Fixes applied to /tmp/w74/sun6i_mipi_dsi.c (built md5 e6480eab, deployed): (a) sun6i_dsi_dcs_write_short now WAITS for completion (was returning immediately → next cmd's abort wedged FSM); (b) inst_abort/inst_commit now use raw regmap_write (regmap_update_bits elides no-change writes when INST_ST reads 1). Result: init gets 3-4 commands through (was 1) but still flaky (-110 on 4th+). a523_prepare_trigger toggled 0/1 — no decisive change.
-- **Panel driver**: ported ut-slayer **0057** (vendor er68576 init table — starts 0x36 0x14, NO ff 87 56 01 MCS unlock; ends 0x11 wait 50ms + 0x29 wait 120ms) + hand-ported **0058** semantics (powered/configured/asleep flags; unprepare = display-off+sleep-in only, no reset/supply cut; prepare wakes with sleep-out+display-on if configured). panel-trimui-smart-pro-s.ko md5 a24d1317 deployed. **PRIVACY: 0057/0058 are ut-slayer private — do NOT commit to public GH repo until his release; keep in /tmp/w74 only.**
+- **Panel driver**: ported the community port **0057** (vendor er68576 init table — starts 0x36 0x14, NO ff 87 56 01 MCS unlock; ends 0x11 wait 50ms + 0x29 wait 120ms) + hand-ported **0058** semantics (powered/configured/asleep flags; unprepare = display-off+sleep-in only, no reset/supply cut; prepare wakes with sleep-out+display-on if configured). panel-trimui-smart-pro-s.ko md5 a24d1317 deployed. **PRIVACY: 0057/0058 are the community port private — do NOT commit to public GH repo until his release; keep in /tmp/w74 only.**
 - **load-gpu.sh current** (on device, packed into /boot/mods.tgz): loop without phy/dsi/tcon; then `insmod phy-sun55i-dsi-combo.ko hs_clk_cont_bit=28 ana0_override=0x77 ana4_override=0x84363538`; `insmod sun6i_mipi_dsi.ko a523_prepare_trigger=1`; `insmod sun4i-tcon.ko cpu_trigger_start=1 cpu_tri_int=0 vblk_pace=0 retrig_period_ms=16`; then sun8i-mixer, panel, sun4i-drm.
 - **KEY DOC FINDINGS** (docs/a523-display-pistes-v8/v9/v10): stock CPU_TRI3=0, stock GINT0=0x00008A02 (flags VBLK+TRIF+FSYNC set, enables 0) — stock completes frames with TRI3=0 and TRI_FINISH+FSYNC firing, polled. Our CPU_IF bit1 TRIGGER_START never self-clears = trigger request never CONSUMED (acceptance condition unmet) — single root event seen as bit1-stuck + rd_flag-never + no counter IRQ. v10: DE size macro transpose was a real bug, already fixed in our build (live DE size 0x04ff02cf portrait-correct). v10 T3: vendor RCQ kick is per-frame from IRQ path, GLB_CTL 0xd1 matches ours.
-- **Current blocker chain**: panel LP init flaky → DDIC may stay in sleep → DSI video FSM parked → TCON trigger never accepted (bit1 stuck) → no TRI_FINISH → vblank wait timed out → backlight only. ut-slayer's tree works cold with same regs, so remaining gap is behavioral in our DSI/TCON driver code (accumulated experiment patches), not register values.
-- Next ideas: (1) make LP init reliable — maybe paced wait needs more kicks/longer, or send init via HS (init_hs param exists); (2) diff our sun6i_mipi_dsi.c transfer path against clean 7.2+his-patches to remove experiment cruft; (3) port 0061/0074/0075/0076/full-0078; (4) when TRI_FINISH fires, vblank counting via 0061. Keep his patches private; reply to gmail thread 1a21532031d610b3 only when verified.
+- **Current blocker chain**: panel LP init flaky → DDIC may stay in sleep → DSI video FSM parked → TCON trigger never accepted (bit1 stuck) → no TRI_FINISH → vblank wait timed out → backlight only. the community port's tree works cold with same regs, so remaining gap is behavioral in our DSI/TCON driver code (accumulated experiment patches), not register values.
 
 ## Addendum 38 (2026-11-28 ~later: shutdown/reboot quirk)
 
@@ -784,7 +778,7 @@ Raw dmesg with the DSI-DUMP/TCON-DUMP lines saved at `bringup/dmesg-2026-11-27-d
 
 - **Working cold boot**: panel init `accum_err=0`, DSI INST 0x2f0=0x00300002 (instru 3 = HSD looping, stock-like), DSI video line counter advancing (DSI-VID line=3,342,1017,...), TCON curline advancing, GINT0=0x08008201 (FSYNC bit9 + VBLANK_INT bit15 firing), irq471 at ~63 Hz, **0 vblank-wait timeouts, 0 flip_done timeouts**. fbcon up on fb0.
 - **The three fixes that unlocked it** (all in /tmp/w74 → compiler tree → device):
-  1. panel-trimui-smart-pro-s.c: ut-slayer 0057 vendor er68576 init table + 0058 keep-configured semantics + **per-command retry loop (6 attempts) in trimui_panel_replay** — the A523 DSI LP FSM completes a transfer only ~50% of the time, and retries (without abort) get the whole 25-command table through (accum_err=0). PRIVACY: 0057/0058 stay local until ut-slayer's release.
+  1. panel-trimui-smart-pro-s.c: the community port 0057 vendor er68576 init table + 0058 keep-configured semantics + **per-command retry loop (6 attempts) in trimui_panel_replay** — the A523 DSI LP FSM completes a transfer only ~50% of the time, and retries (without abort) get the whole 25-command table through (accum_err=0). PRIVACY: 0057/0058 stay local until the community port's release.
   2. sun6i_mipi_dsi.c: (a) dcs_write_short now WAITS for completion; (b) inst_abort/inst_commit use raw regmap_write (update_bits elides no-change writes when INST_ST reads 1); (c) NO inst_abort on timeout anywhere (the abort permanently wedges the A523 FSM); (d) paced wait extended to 50×20 ms; (e) **after panel enable, re-init the DSI engine cleanly (CTL toggle + inst_init + bank1) before DSI_START_HSD** — this was the key cold-boot fix: the init's LP traffic wedges the FSM and HSD never runs without the re-init. Modules: sun6i_mipi_dsi.ko 65abed34, panel-trimui-smart-pro-s.ko 5104ca5e.
   3. load-gpu.sh: phy-sun55i-dsi-combo.ko with hs_clk_cont_bit=28 (stock TX_CTL bit28, not 26), ana0_override=0x77, ana4_override=0x84363538; a523_prepare_trigger=1; sun4i-tcon cpu_trigger_start=1 cpu_tri_int=0 vblk_pace=0 retrig_period_ms=16.
 - Blank/unblank also works as a runtime recovery (re-runs encoder enable; with panel configured, prepare is skipped → clean HSD start).
@@ -810,7 +804,7 @@ Raw dmesg with the DSI-DUMP/TCON-DUMP lines saved at `bringup/dmesg-2026-11-27-d
 - **Proven working at cold boot**: panel init clean, DE layer latched (0x051c1000 ATTCTL=ff000403, mbsize 02cf04ff, pitch b40, laddr 44100000), DSI video engine runs right after enable (DSI-VID line advancing, fifo=61440 FULL, INST 0x2f0=0x00300002 instru-3 looping), TCON curline advancing, GINT0=0x08008201, 0 vblank/flip timeouts, fbcon 90x80 on fb0.
 - **REMAINING BLOCKER**: the DSI instruction FSM parks ~1 s after boot (2f0→0, 2e0→0, fifo→0) and nothing revives it short of reboot; TCON keeps scanning (trigger re-armed via vblank IRQ + watchdog) but the DSI never transmits again → glass stays at backlight-only. Panel PHY/supplies/reset/DE/TCON/DSI regs all match the stock oracle, so this is behavioral: sustaining the DSI video FSM loop across the idle transition (vblank disabled at ~t=20 when DRM goes idle).
 - **Next step**: find why the FSM stops after the first enable (likely the vblank-disable at idle stops the per-frame DSI kick; vendor re-kicks dsi per frame from the counter IRQ). Options: keep a per-frame DSI engine kick from the vblank IRQ that does NOT wedge (maybe full re-init each frame is too heavy — try re-writing JUMP_SEL + INST_ST pulse only), or run the FSM in AUTO/continuous mode (CPU_IF bit17) so it free-runs without per-frame kicks.
-- Privacy: 0057/0058-derived code stays local (not committed to public repo) until ut-slayer's release. Our own fixes (size macro, reset polarity, DSI wait/no-abort) are commitable.
+- Privacy: 0057/0058-derived code stays local (not committed to public repo) until the community port's release. Our own fixes (size macro, reset polarity, DSI wait/no-abort) are commitable.
 
 ## Addendum 48 (2026-11-28 ~23:30: phys0 driver rewrite deployed, then pause)
 
@@ -823,14 +817,13 @@ Raw dmesg with the DSI-DUMP/TCON-DUMP lines saved at `bringup/dmesg-2026-11-27-d
 - **NEXT SESSION PLAN**:
   1. Power on, check serial console; get ssh back (Tailscale or LAN 192.168.1.93); `dmesg | grep sun55i_de` to confirm phys0 boot; user watches panel during cold boot (first 40 s: black→?).
   2. If still grey+scanlines: diff phys0 block regs (0x05101000 OVL, attctl 0x0510100c) vs stock oracle docs/STOCK-DSI-REGISTERS.md; check whether UI ch0 has a VSU at 0x05104000 in stock (our driver always programs VSU — may be absent on phys0 → datapath OVL→BLD direct); verify UCH2CORE/PORT2CHN via poke peek 0x05008024/0x05008028.
-  3. If pixels show: run color test, fbcon, then commit our own fixes to GH (NOT the 0057/0058-derived bits); reply to ut-slayer gmail thread 1a21532031d610b3 only once port verified.
   4. Open items: fb0/blank auto-flip to 4 at t≈42 s; fan lowest-speed spin + LED at boot (GH issue docs); shutdown→auto-reboot quirk (only when not on USB charger).
 - load-gpu.sh on device: `insmod $M/panel-trimui-smart-pro-s.ko probe_en=1 init_hs=0 mode_clock=62000`.
 - Deploy procedure: scp .c → compiler /root/rebase-7.4-rc1/drivers/gpu/drm/sun4i/, rm .o/.cmd/.ko, `make -j16 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- modules`, scp sun8i-mixer.ko → device /lib/modules/7.4.0-rc1-dirty/, tar czf /boot/mods.tgz, sysrq-b reboot. Never rebuild Image.
 
-## Addendum 49 (2026-11-28 ~23:50: full review of ut-slayer's 0001-0078 patch set; plan for next session)
+## Addendum 49 (2026-11-28 ~23:50: full review of the community port's 0001-0078 patch set; plan for next session)
 
-Source: /home/dio/Downloads/ut-slayer-private/extracted/trimui-smart-pro-s-patches-7.2/ (todos/ = 0001-0078). His sun55i_de backend itself is public at github.com/ut-slayer/orangepi-4a-mainline (patches/, 6.18).
+Source: /home/dio/Downloads/the community port-private/extracted/trimui-smart-pro-s-patches-7.2/ (todos/ = 0001-0078). His sun55i_de backend itself is public at github.com/the community port/orangepi-4a-mainline (patches/, 6.18).
 
 **Key correction found by the review — the mux encodings are chn_id-space, the register bases are hw-channel-space:**
 - Stock full dump (docs/STOCK-DE-DISPLAY-FULLDUMP-2026-10-22.txt): active OVL block is **0x05101000** (attctl=0xFF008003, mbsize=0x02CF04FF, pitch=0x1400, 0x05101018=0xFF000000); phys6 block 0x051c1000 is ALL ZERO in stock. DE2TCON 0x05008010=0x000032F1, UCH2CORE 0x05008024=0, PORT2CHN 0x05008028=**0x000A9810**, BLD ROUT 0x05281080=**0x00FFFFF0**.
@@ -847,7 +840,6 @@ Source: /home/dio/Downloads/ut-slayer-private/extracted/trimui-smart-pro-s-patch
 2. On device: poke peek 0x05008024/0x05008028/0x05281080 → expect 0 / 0xa9810 / 0xfffff0; check OVL block 0x0510100c attctl=ff000403-ish vs stock 0x05101000=0xFF008003; DSI 2f0=0x00300002; fb fill white; ask user what the glass shows.
 3. If still grey+scanlines: check arm counters (arm_gated/arm_forced should be 0 in trigger mode), TRI_FINISH counting (0061), and diff every DE33/TCON/DSI reg vs docs/STOCK-DE-DISPLAY-FULLDUMP-2026-10-22.txt systematically (script the diff).
 4. Then fan (0005 DT + thermal trips) and LEDs (0040 DT + PK18/PK15 supplies) — build dtb, deploy.
-5. Gmail thread 1a21532031d610b3 reply only when the port is verified; keep 0057/0058-derived code out of public commits; keep ut's From:/Signed-off-by if any of his patches go upstream.
 
 ## Addendum 50 (2026-11-28 ~23:40: port2chn=0xa9810 fix built; device down, deploy pending)
 
@@ -862,11 +854,9 @@ Source: /home/dio/Downloads/ut-slayer-private/extracted/trimui-smart-pro-s-patch
 
 **What's blocking, per ut's own patches:** the register state is NOT the blocker — everything matches. The remaining suspect is the PANEL's cold-init state: ut boots STOCK u-boot which initializes the panel, and his 0038/0039/0069/0071 are takeover patches for exactly that. His 0058 says it outright: after a full reset+init under a mainline-style driver, this panel "takes the commands (ID/power mode read back fine) but shows no picture, not even the TCON's own test pattern" — only waking from sleep with config kept works. We boot MAINLINE u-boot (panel cold) → our full init runs → panel ends in that no-picture state. Also: DCS reads now return -EIO (0xa5) even with 0056 decode → panel not answering BTA reads, consistent with a bad DDIC state.
 
-**Options for next session:** (a) boot with stock u-boot stage so the panel is pre-initialized, then mainline kernel takes over (ut's 0038/0039/0069/0071 path); (b) diff what stock u-boot's panel init does differently (HS-mode init? VCC-LCD timing? extra DCS?); (c) ask ut via the existing gmail thread (user decision — reply constraint was about publishing, a question is fine but check with user first).
 
 ## Addendum 52 (2026-11-30, LOCAL ONLY): eMMC stock-u-boot handover plan in progress
 
-- Agent review of ut's private series: cold-boot panel init set (0011/0013/0031/0033/0034/0035/0036/0037/0052/0053/0054/0055/0056/0057/0018) all present in our tree and live-verified matching the stock oracle; the remaining blocker is that ut boots STOCK u-boot from eMMC (btop photo: root on 7.09 GiB eMMC; his mail 2026-11-10: "keep the stock TrimUI U-Boot, it brings the panel up... kernel takes over without resetting anything, no flash/grey stripes/IOMMU faults") while we boot mainline u-boot from SD with a cold panel.
 - Ported takeover patches into /tmp/w74: panel 0038/0039/0050 (boot_on via reset level, hold supplies, treat as configured), dsi 0069, tcon 0071, tcon-top 0067, phy 0068, DE 0070 (struct members added in sun4i_tcon.h/sun55i_de.h on compiler). Built clean; modules deployed to SD /lib/modules + mods.tgz.
 - Also: dts now sets DSI1 mod clk 150 MHz (live 100 MHz, CCU-rounded; vendor 150) — bringup-new11.dtb deployed as the bringup dtb on SD.
 - eMMC p1 (vfat boot-resource) now holds: uImage (gzip Image @0x40080000), uRamdisk (initramfs-test @0x42000000, busybox + mods.tgz + auto insmod + white fill), bringup.dtb. Boot cmds in /tmp/w74/UBOOT-HANDOVER-CMDS.txt.
@@ -877,7 +867,6 @@ Source: /home/dio/Downloads/ut-slayer-private/extracted/trimui-smart-pro-s-patch
 - Handover boot path verified live: stock u-boot 2018.07 from eMMC lands at an interactive `=>` prompt (autoboot key-abort is patched out in TRIMUI u-boot; a LONG boot_normal env var crashes it with a data abort — use chained SHORT vars h1..h6). Vendor bootm REJECTS legacy uImages ("Unsupported Architecture 0x16") — only Android boot images boot (stock p3 is one). No `mmc` partition table on eMMC: load via `fatload sunxi_flash 0:1` (p1 vfat) and `ext4load sunxi_flash 0:6` (p6 UDISK); 0x48000000/0x49000000 are reserved — use 0x44000000 image / 0x60000000 initrd / 0x61000000 dtb.
 - Procedure: `ext4load sunxi_flash 0:6 0x44000000 /kexec/boot.img2` → `fatload sunxi_flash 0:1 0x61000000 bringup.dtb` → `setenv bootargs console=ttyS0,115200 earlycon=uart8250,mmio32,0x02500000 cma=128M nowatchdog panic=0` → `bootm 0x44000000 - 0x61000000`. boot.img2 (on p6 /kexec/, md5 af6a98e5) = Android boot v2 image: raw Image @0x40080000, initramfs-test2.cpio.gz @0x60000000, bringup.dtb @0x61000000 (v2 dtb fields), cmdline has nowatchdog panic=0.
 - Results: 7.4.0-rc1-dirty boots fully to userspace with the panel initialized by STOCK u-boot (splash alive). Vendor u-boot enables the WDT → kernel reset ~0.4 s after banner ("boot reason=unknow") unless cmdline has nowatchdog. First attempt: initramfs insmod without deps → "Unknown symbol drm_release (err -2)" for sun4i_drm/sun8i_mixer → no fb0; FIXED in initramfs-test2 (3-pass dep-order insmod of all .ko, panel with probe_en=1 init_hs=0 mode_clock=62000, robust `while true; do sh; done`). Handover code confirmed inside modules (sun8i-mixer.ko: sun55i_de+boot_live; sun4i-tcon.ko: sun4i_tcon_boot_live; sun6i_mipi_dsi.ko: "taking over the link left running by the boot loader"; phy: "taking over the DISPLL"). NEXT: boot boot.img2 → expect clean lsmod, fb0, white panel ~10 s in = handover works.
-- NEW intel from ut-slayer (issue #11 comment, 2026-12-01 — he reads this handoff): on his 7.3.6 board with DRM idle and vblank OFF, frames KEEP flowing (TCON line 0x0fc and DSI video line 0x2e0 still advancing; DSI INST 0x2f0 = 0x00300002; GINT0 = 0x00008a02 = stock value). His TCON needs NO per-frame software trigger: CPU_IF (0x060) is written ONCE at enable = 0x10000005 (reads back 0x10400005), TRI_FIFO_FLUSH only in that one write, TRIGGER_START (bit1) never pulsed — TCON+DSI then run autonomously. => our vblank-IRQ re-arm (cpu_trigger_start + watchdog) is what stops when DRM goes idle: write CPU_IF once and drop the per-frame kick. Patch 0035 live values: 0x044=0xf0000001 (DCLK /1, DCLK_EN 0xf), 0x160=0x005302cf (block space 84, block size 720), 0x168=0x013b000a (start delay 315, trans start 10); with these TRI_FINISH fires by itself at 63 Hz (we never saw TRI_FINISH fire — verify 0035 is applied in our build). He offers live register reads (TCON/DSI/D-PHY/DE) on his board to diff on request.
 
 
 ## Addendum 54 (2026-12-02, handover boot.img8: dep-order fix verified, fb0 still missing)
@@ -899,12 +888,9 @@ Source: /home/dio/Downloads/ut-slayer-private/extracted/trimui-smart-pro-s-patch
   `ext4load sunxi_flash 0:6 0x44000000 /kexec/boot.img9` → `fatload sunxi_flash 0:1 0x61000000 bringup.dtb` → `setenv bootargs console=ttyS0,115200 earlycon=uart8250,mmio32,0x02500000 cma=128M nowatchdog panic=0 loglevel=7 ignore_loglevel` → `bootm 0x44000000 - 0x61000000`. Watch for [M] markers; success = `fb0:` line with a size + `white fill done rc=0` + panel solid white.
 - Note: mainline SD boot (kernel #7 Nov 16) DOES create fb0 + attaches panel (grey+scanlines visually) — so fb0 creation works on cold-panel mainline; the handover initramfs boot losing fb0 is specific to that path (to investigate via the K: dmesg dump in test9).
 
-## Addendum 56 (2026-12-02, reviews: ut-tree agent, port-handover agent, gmail scan; Tisserand patch assessed NOT pertinent yet)
 
 - Agent `ut-tree-review`: public ut repo has only Orange Pi 4A HDMI; the er68576 port is the private 7.2 series. Key conclusions: er68576 must NOT be reset+re-inited while VCC-LCD stays on (0058/0051: ACKs commands but no picture); working paths are boot-loader takeover (0038/0039/0067-0071) or sleep-out wake (0x11+120ms+0x29+20ms); stock TrimUI u-boot inits the panel via built-in lcd=er68576 table (0057). Cold-boot-critical values: TCON DCLK /1 field=1, block_space 84, start_delay 315, full BASIC1-3 + clk_delay 2 (0035/0055), DSI GATE_SRC bit17 (0013), LCD_DCLK_EN=0xf (0011), DISPLL 0x27f04583/0x006f1481/0x80032800 @372Mbit (0031), VIDEO_MODE cleared during panel init else DCS -110 (0033), line=htotal*3 HSA=2 (0037), vendor mode 844x1309@62MHz (0018).
 - Agent `port-handover`: ut 0067-0071 ported into /tmp/w74 sources (dsi boot_handover takeover block in encoder_enable, tcon_top gate wrap, phy boot_running skip PLL/power_on, tcon boot_live skip reset/clk/flush on first takeover, de boot_live skip RST_BUS_DE). PENDING: boot_live/boot_handover struct fields still need to be added to sun4i_tcon.h/sun55i_de.h copies.
-- GH issue #11: our reply posted 2026-12-02T02:19Z (MidG971); ut has not replied since 2026-12-01T22:39Z (gist dumps). Nothing to answer yet.
-- Gmail scan (agent mail-panel-scan): (a) Tisserand "[PATCH] drm/sun4i: dsi: set the connector orientation from the panel node" = reads standard `rotation` DT prop on the panel child node at bind (before drm_dev_register) -> drm_connector_set_panel_orientation; device is PocketGo S30 (A33, ILI9488, rotation=270). NOT pertinent to grey+scanlines or missing fb0 — orientation only. BUT our Pro S is a landscape handheld with a portrait panel: once fb0 works we likely need `rotation=<270>` in panel@0 + this patch (or Baryshkov core 23/35; 22/35 notes sun6i_mipi_dsi attaches panel only after registration). (b) leow149 A133 Smart Pro port (same ER68576, DCS ID e8 85 76): DE SRAM quirk — clear SYS_CFG 0x03000004 bit 24; panel reset PD22 (matches our dtb 0x25 0x03 0x16); vcc-dsi = bldo4 1.2V; pll_video0 102MHz / tcon_lcd0 408MHz; D-PHY PLL 0x06505104 …8a82; rotation=<270>. (c) A100 DSI mod clk at bind-time thread: DSI mod clock from TCON TOP defers probe forever — a probe-deferral mechanism to check on A523.
 - boot.img10 handover boot (md5 92a41c35): ALL insmod rc=0 incl panel, but NO /sys/class/drm/card0. Verified bringup.dtb (crc 01402d4a) is fully wired: display-engine node okay, mixer/tcon/dsi ports+endpoints, dsi@5508000 panel@0 trimui,smart-pro-s-panel reset PD22 — so missing card0 is NOT a dtb graph issue. Live stock-u-boot state confirmed via devmem: port2chn=0x00009810 (ut was right), tcon060(CPU_IF)=0x10010005, tcon040=0x81000020, tcon160=0x005402CF, tcon164=0x02CB04FF, tcon168=0x013B000A. NEXT: initramfs init should dump FULL `dmesg | grep -iE 'sun4i|drm|display|deferred|probe|panel|dsi|tcon|mixer'` (not tail -60) to see why sun4i-drm never binds display-engine in the initramfs boot (works on SD boot kernel #7).
 
 ## Addendum 57 (2026-12-02 late, ROOT CAUSE of missing card0 in handover boots: vendor bootm always passes its OWN dtb)
@@ -932,10 +918,8 @@ Source: /home/dio/Downloads/ut-slayer-private/extracted/trimui-smart-pro-s-patch
 - Panel: stock splash shows a white vertical band on the right even in vendor boot (addendum 58) — panel/fb geometry, not our driver.
 - NEXT SESSION: run the recipe above; watch for `Machine model: Trimui Smart Pro S` + [M] markers: hope for card0/fb0 + `white fill done` + solid white panel (handover success).
 
-## Addendum 60 (2026-12-04, upstream A523 THS v7 series spotted in mail — already covered by our port)
 
-- Mail: iuncuim (Mikhail Kalashnikov) "[PATCH v7 0/5] Allwinner: A523: add support for A523 THS0/1 controllers", 2026-12-04, based on 7.4-rc5 (thread 1a240a76015f34b0; v6 lore 20260913145527.18148). Key facts: THS0 = 1 sensor (DRAM), #thermal-sensor-cells=<0>; THS1 = 4 sensors (big/little/GPU/NPU), cells=<1>; separate compatibles (different clocks/IRQs); calibration from TWO nvmem cells; caldata[1] = factory temp; SCALE_BELOW divisor; CAL_COM(5000) via ft_deviation; dts adds zones incl. npu-thermal.
-- Our port already covers this (kernel/patches 0021/0022/0023 from ut-slayer series, committed): two-segment calc_temp (SENSOR_DATA_CODE 1991, low/high offset+scale), GPU->NPU channel trick, 4-sensor calibrate from SID 0x38-0x4c, DDR THS variant ("allwinner,sun55i-a523-ths-ddr"), NPU guard, optional data-ready IRQ (polling fallback). bringup.dts has both ths nodes.
+- Our port already covers this (kernel/patches 0021/0022/0023 from the community port series, committed): two-segment calc_temp (SENSOR_DATA_CODE 1991, low/high offset+scale), GPU->NPU channel trick, 4-sensor calibrate from SID 0x38-0x4c, DDR THS variant ("allwinner,sun55i-a523-ths-ddr"), NPU guard, optional data-ready IRQ (polling fallback). bringup.dts has both ths nodes.
 - Action when upstreaming: diff our 0021-0023 against v7 4/5+5/5 to align naming/cells; no blocker for the display work.
 
 ## Addendum 61 (2026-12-05, SD-boot live debugging vs ut gist A — several real bugs found & fixed, panel still black)
@@ -1106,7 +1090,7 @@ Source: /home/dio/Downloads/ut-slayer-private/extracted/trimui-smart-pro-s-patch
 
 ## Addendum 82 (2026-12-09, ut 0058 = full re-init NEVER works on this DDIC; img39 = takeover + wake)
 
-- Read ut's private patches (now local: /home/dio/Downloads/ut-slayer-private/extracted/trimui-smart-pro-s-patches-7.2/). KEY (0058): "a full reset and init ... the panel takes the commands (ID and power mode read back OK) but shows NO PICTURE, not even the TCON's test pattern. Waking it from sleep-in with its configuration kept works every time." => force_cold_init (full reset+init) is the WRONG approach - it produces exactly our backlight-only symptom even when commands land. img37 (fixed reset flag + init_hs=1 full init) confirmed: still backlight only, display-on -110 in HS after video.
+- Read ut's private patches (now local: /home/dio/Downloads/the community port-private/extracted/trimui-smart-pro-s-patches-7.2/). KEY (0058): "a full reset and init ... the panel takes the commands (ID and power mode read back OK) but shows NO PICTURE, not even the TCON's test pattern. Waking it from sleep-in with its configuration kept works every time." => force_cold_init (full reset+init) is the WRONG approach - it produces exactly our backlight-only symptom even when commands land. img37 (fixed reset flag + init_hs=1 full init) confirmed: still backlight only, display-on -110 in HS after video.
 - Also 0039: boot_on = gpiod_get_value(reset)==0 only (sunxi pinctrl doesn't report direction). 0033: panel init must be sent in COMMAND mode (fixes -110 on DCS).
 - img38 (init_hs=0 + force_cold_init=1 + fixed dtb) built md5 9a7fc022... but SUPERSEDED before testing.
 - img39 = modx20 (modx19 + NEW panel.ko 7776cab8: probe boot_on branch now sets asleep=true so prepare() does the ut-0058 wake path: sleep-out + 120ms + display-on in LP BEFORE video, config kept, NO reset) + init insmod `init_hs=0 mode_clock=62000` (force_cold_init dropped, default 0 => boot_on takeover) + FIXED bringup-pad.dtb (reset-gpios flag 0x00 ACTIVE_HIGH). boot.img39 md5 72e74cf8a23de2d5f40c005a15792e76, rsz 0x84f5f6, CMA patch 0x47da5250/5264/526c unchanged. recipe v32 = v31 + boot.img39. PENDING push+test.
@@ -1130,7 +1114,7 @@ Source: /home/dio/Downloads/ut-slayer-private/extracted/trimui-smart-pro-s-patch
 - Push path for new images: SD-in boot (SD raw 0x8000 has mainline SPL 2026.07 → mainline system, ssh root@100.80.96.57 tailscale — allow ~1-2 min after boot; LAN 10.160.1.x scan as fallback), scp image+dtb to /tmp, `mount /dev/mmcblk2p6 /mnt/emmc && cp /tmp/boot.imgNN /mnt/emmc/kexec/ && cp /tmp/bringup-pad.dtb /mnt/emmc/kexec/ && sync && md5sum ... && umount`, then SD-out power-cycle.
 - Build recipe: edit /tmp/w74/bootpkg/irfs15/init (busybox sh -n check!), `cd irfs15 && tar czf mods.tgz -C /tmp/w74/modxNN . && find . | cpio -o -H newc | gzip > ../initramfs-testNN.cpio.gz`; python assemble hdr12.bin (patch ramdisk_size @0x10) + pad(Image)+pad(cpio)+pad(bringup-pad.dtb); CMA patch addr = 0x44000000 + 0x800 + pg(ksz) + pg(rsz) + 0x250 — RECOMPUTE per image (rsz changes shift it!); recipe = sed 's/boot.imgNN/boot.imgMM/' of previous. NEVER rebuild kernel Image (md5 37b07087).
 - KEY FACTS (verified): root cause of grey/scanlines = clk_disable_unused gating DE bus clock → fixed by clk_ignore_unused in bootargs. ut 0058: full reset+re-init on this ER68576 DDIC = commands land but NO picture (backlight only) — must take over bootloader-configured panel and only wake from sleep-in. ut 0039: boot_on = gpiod_get_value(reset)==0 (level only). Stock timings: 69000 kHz h[720 752 756 844] v[1280 1296 1300 1309]. Panel rails: cldo4 3.3V (power0) + cldo1/vcc-1v8-io 1.8V (power1) — both must be enabled. LP DCS reads fail (-5/-110) on this host; manual DCS writes park the video FSM — never send debug DCS on a boot you want to judge visually. Panel debug params at /sys/module/panel_trimui_smart_pro_s/parameters/{dcs,dcs_read,dcs_lpm,init_hs,...}.
-- ut private patches local copy: /home/dio/Downloads/ut-slayer-private/extracted/trimui-smart-pro-s-patches-7.2/ (README.md has the full analysis; A2-panel-init-table/0057+0058, C-bootloader-handover/0038+0039+0050, 0033 = init in command mode fixes -110).
+- ut private patches local copy: /home/dio/Downloads/the community port-private/extracted/trimui-smart-pro-s-patches-7.2/ (README.md has the full analysis; A2-panel-init-table/0057+0058, C-bootloader-handover/0038+0039+0050, 0033 = init in command mode fixes -110).
 - eMMC /kexec currently has boot.img27..40 + bringup-pad.dtb (latest, flag 0x01). img31 (md5 deb67305...) = last image that booted to a WORKING shell with alive pipeline (v26 recipe + clk_ignore_unused) but backlight-only panel.
 
 ## Addendum 85 (2026-12-09, img40 = PICTURE! white bar + scanlines => clock mismatch; img41 = 62MHz)
@@ -1188,7 +1172,6 @@ Source: /home/dio/Downloads/ut-slayer-private/extracted/trimui-smart-pro-s-patch
 
 - console=tty0 added to bootargs (recipe v41/v42): boot logs render on the panel (photo docs/IMG20261211161521.jpg). The white streak artifact was the fbcon cursor -> vt.global_cursor_default=0 (v42). v43 = bootargs reordered with console=ttyS0,115200 LAST so /dev/console stays on serial (shell via serial) while the panel still shows logs.
 - bootdelay=30 saved on eMMC u-boot env for testing - RESTORE 3 before rollout.
-- GH comment for ut-slayer issue #11 drafted+approved (greeting/goodbye) but NOT posted: GH App 403 on ut's repo, user pastes manually.
 - Recipes v40-v43 in /tmp/w74/UBOOT-HANDOVER-CMDS-v4*.txt; img46 md5 4f1b4eb8... on eMMC /kexec.
 - TODO next: LED ring (17x sun50i-a100-ledc @0x2008000 dark despite brightness=100; regs 0x02008000=0x000A00BC, 0x004=0x02A70214, 0x010=0xFF), cold boot, fan chirp, restore bootdelay=3.
 
@@ -1196,7 +1179,6 @@ Source: /home/dio/Downloads/ut-slayer-private/extracted/trimui-smart-pro-s-patch
 
 - LED ring WORKING: init now lights all 17 rgb:indicator-* white (multi_intensity 255 255 255, brightness 64) right after insmod leds-sun50i-a100.ko. Root cause of earlier darkness: nothing drove brightness at boot + LEDC_EN only set during a transfer; sysfs writes trigger the transfer and the ring lights (verified live + at boot on img47). PH19 mux live=2 works (sun55i ledc fn), LEDC clocks on via clk_ignore_unused.
 - img47 md5 f45e2fa2d741c7b5c3dfce6e23104d78 on eMMC /kexec, recipe v44 (= v43 + img47). Boot: panel logs (console=tty0, cursor off), serial shell (ttyS0 last), LEDs white.
-- Remaining plan: wifi on handover image (aic8800 modules+firmware from SD rootfs into initramfs; for now serial-only), cold boot, fan chirp, restore bootdelay=3, ut GH comment (user pastes, App 403).
 
 ## Addendum 94 (2026-12-11, cold-boot probe: panel cold init OK, DSI host side parks)
 
