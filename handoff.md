@@ -1223,3 +1223,10 @@ Source: /home/dio/Downloads/the community port-private/extracted/trimui-smart-pr
 - bootdelay restored to 3 on eMMC u-boot env (setenv bootdelay 3; saveenv; verified printenv bootdelay=3).
 - CAUTION learned: boot image must stay <= ~64.8MB — img56 at 74MB (payload inside cpio) hung instantly at "Starting kernel" (image spans into CMA 0x48000000+ / clobbers boot state). Keep payloads on eMMC, not in the image.
 - img56 (74MB, wifi-in-cpio) md5 646c38c7 hangs — do not use. Working takeover images: img47 (f45e2fa2, minimal), img63 (0effe091, wifi+fan+net). Recipes v44..v60 in /tmp/w74/.
+
+## Addendum 99 (2026-12-15, shutdown-auto-reboot quirk ROOT-CAUSED & FIXED in img64)
+
+- Symptom: `shutdown && exit` over ssh appeared to shut down then the board rebooted seconds later (not on charger).
+- Root cause: on our busybox initramfs PID 1 is a shell loop, so plain `shutdown`/`poweroff` (which only signal init without -f) were NO-OPS. The kernel side is fine: 7.4-rc1 already has the AXP717 SOFT_PWROFF (0x27 bit0) power-off upstream (axp20x_power_off case AXP717_ID + writeable range), verified live: `poweroff -f` -> "reboot: Power down" -> board stays OFF (no u-boot banner for minutes, ssh dead). The earlier "reboot after shutdown" was the no-op shutdown + manual power-cycle confusion; i2c poke of 0x27 is blocked ("Device or resource busy", driver holds it), so no userspace workaround was possible - the wrapper is the fix.
+- FIX (img64, md5 99da5aa3adc1714c20b443715709cf5a, recipe v61): init overwrites /bin/poweroff and /bin/shutdown with wrappers that exec `busybox poweroff -f`. NO kernel rebuild (Image still md5 37b07087039fdc03189b51123ba9e309). Verified: `shutdown` over ssh -> clean power off, stays off.
+- Note: warm `reboot` remains broken on this board (warm-reset path hangs; known) - poweroff -f is the reliable off; power button boots it back.
