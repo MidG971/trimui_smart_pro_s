@@ -288,8 +288,6 @@
 		battery-power {
 			compatible = "x-powers,axp717-battery-power-supply";
 			monitored-battery = <&battery>;
-			/* TS pin reads under-temp (REG 0x08 bit0) and blocks charging; disable TS */
-			x-powers,no-thermistor;
 		};
 
 		usb-power {
@@ -351,7 +349,14 @@
 			};
 
 			reg_aldo2: aldo2 {
-				/* unused on Smart Pro S — no consumers, HW 2026-11-11 */
+				/* VCC33-USB-2 (PD section 3.3V). Always on: powers the
+				 * husb311/ps8743 across VBUS removal — with it off, the TCPC
+				 * power-cycling on each VBUS edge glitched the bus and
+				 * randomly cold-reset the SoC (HW-verified 2026-12-28). */
+				regulator-always-on;
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-name = "vcc33-usb-2";
 			};
 
 			/* aldo3: WiFi 3.3V (vendor wlan_power[0] = aldo3 @ 3.3V). */
@@ -400,7 +405,12 @@
 			};
 
 			reg_cldo2: cldo2 {
-				/* unused on Smart Pro S — no consumers, HW 2026-11-11 */
+				/* VCC33-USB (PD section 3.3V). Always on for the same reason
+				 * as aldo2 above (USB plug/unplug cold-reset fix). */
+				regulator-always-on;
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-name = "vcc33-usb";
 			};
 
 			reg_cldo3: cldo3 {
@@ -753,6 +763,16 @@
 	audio-routing = "Speaker", "LINEOUT",
 			"Headphone", "HP",
 			"MIC1", "Mic";
+	/*
+	 * The patched sun4i-codec driver does clk_get("apb") + clk_get("codec");
+	 * the dtsi default names are "apb","dac","adc", so re-supply the clocks
+	 * here with a "codec" name (module clk = DAC clk; ADC rate clk unused by
+	 * this driver revision).
+	 */
+	clocks = <&mcu_ccu CLK_BUS_MCU_AUDIO_CODEC>,
+		 <&mcu_ccu CLK_MCU_AUDIO_CODEC_DAC>,
+		 <&mcu_ccu CLK_MCU_AUDIO_CODEC_ADC>;
+	clock-names = "apb", "codec", "dac", "adc";
 	avcc-supply = <&reg_aldo4>;
 	status = "okay";
 };
