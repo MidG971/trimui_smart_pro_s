@@ -1,0 +1,44 @@
+/dts-v1/;
+/ {
+  description = "trimui bringup opp20 (wifi/pwm/leds/zram fix in ramdisk)";
+  #address-cells = <1>;
+  images {
+    kernel {
+      description = "kernel";
+      data = /incbin/("kernel-Image-opp20");
+      type = "kernel";
+      arch = "arm64";
+      os = "linux";
+      compression = "none";
+      load = <0x50200000>;
+      entry = <0x50200000>;
+      hash-1 { algo = "sha1"; };
+    };
+    ramdisk {
+      description = "ramdisk";
+      data = /incbin/("ramdisk.cpio.gz");
+      type = "ramdisk";
+      arch = "arm64";
+      os = "linux";
+      compression = "gzip";
+      hash-1 { algo = "sha1"; };
+    };
+    fdt {
+      description = "fdt";
+      data = /incbin/("fdt-opp20.dtb");
+      type = "flat_dt";
+      arch = "arm64";
+      compression = "none";
+      hash-1 { algo = "sha1"; };
+    };
+  };
+  configurations {
+    default = "conf-1";
+    conf-1 {
+      description = "boot-opp20";
+      kernel = "kernel";
+      ramdisk = "ramdisk";
+      fdt = "fdt";
+    };
+  };
+};
