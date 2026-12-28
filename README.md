@@ -41,13 +41,14 @@ fully working and games rendering.** Full component chart in the
   (max ~50.7 °C @ 24 °C ambient, no throttle — `mainline-coldboot/torture/TEMPS-VS-LOAD.md`)
 
 - **Charge LED** — fixed (`axp20x-chgarger-led`, patches `0060`+`0064`)
+- **Warm reboot** — fixed (opp17: PMIC power-cycle via SOFT_PWROFF, patches `0047`+`0066`)
 - **WiFi + Bluetooth** (AIC8800), storage (SD + eMMC), PMIC/battery gauge, USB2 host, Mali-G57 GPU,
 
   gamepad (rumble), analog audio + mic, RGB ring, vibrator, RTC, zram
 
 **Open bugs:**
 
-- **Warm reboot hangs** — data abort in the PSCI/ATF restart path; cold boots only
+- **USB plug/unplug randomly cold-resets the SoC** (PWROK glitch on VBUS edge, PMIC alive — board-level; avoid plug/unplug while running)
 - **USB plug/unplug = full PMIC cold reset** — AXP717 root-cause in progress (REG `0x21` PWROFF-status
 
   latch; REG `0x23` DCDC UVP/OVP poweroff enable is the prime suspect; type-C CC regs `0xe1–0xe7`
