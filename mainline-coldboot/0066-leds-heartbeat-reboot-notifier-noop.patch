@@ -1,0 +1,30 @@
+Subject: [PATCH] leds: ledtrig-heartbeat: make reboot notifier a no-op
+
+On A523, `reboot` faults with a level-2 translation fault in
+rwsem_down_write_slowpath when the heartbeat LED trigger's reboot
+notifier calls led_trigger_unregister() during the kernel_restart
+notifier chain — before any sys_off handler (e.g. the AXP717
+PMIC power-cycle restart) gets to run. Skip the unregister: the
+system is going down anyway.
+
+Signed-off-by: Midgy BALON <midgy971@gmail.com>
+---
+ drivers/leds/trigger/ledtrig-heartbeat.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/leds/trigger/ledtrig-heartbeat.c b/drivers/leds/trigger/ledtrig-heartbeat.c
+index 0000000..1111111 100644
+--- a/drivers/leds/trigger/ledtrig-heartbeat.c
++++ b/drivers/leds/trigger/ledtrig-heartbeat.c
+@@ -166,7 +166,12 @@ static int heartbeat_reboot_notifier(struct notifier_block *nb,
+ 				     unsigned long code, void *unused)
+ {
+-	led_trigger_unregister(&heartbeat_led_trigger);
++	/*
++	 * Do not unregister the trigger here: led_trigger_unregister() takes
++	 * a rwsem, and on A523 the reboot path faults (level-2 translation
++	 * fault in rwsem_down_write_slowpath) when this runs. The system is
++	 * going down anyway, so simply skip the unregister.
++	 */
+ 	return NOTIFY_DONE;
+ }
