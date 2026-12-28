@@ -1,0 +1,11 @@
+--- a/drivers/leds/leds-axp20x.c
++++ b/drivers/leds/leds-axp20x.c
+@@ probe: AXP323/AXP1530 (sub-PMIC at 0x36) has no readable AXP20X_OFF_CTRL
+@  ret = regmap_read(led->regmap, AXP20X_OFF_CTRL, &val);
+ 	if (ret) {
+-		dev_err(&pdev->dev, "Failed to read charger control status\n");
+-		return ret;
++		/* AXP323/AXP1530: OFF_CTRL not readable -> assume charger control */
++		dev_warn(&pdev->dev, "Failed to read charger control status (%d), assuming charger control\n", ret);
++		val = AXP20X_CHGLED_CTRL_CHARGER;
+ 	}
