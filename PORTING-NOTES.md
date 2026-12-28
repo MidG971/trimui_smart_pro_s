@@ -28,10 +28,13 @@ Hardware ordered, in transit. Much of the bring-up groundwork was done up front 
 mining the stock firmware (no device needed) — see [`FIRMWARE-FINDINGS.md`](FIRMWARE-FINDINGS.md).
 
 **Resolved from firmware (was "verify on HW"):**
+
 - WiFi/BT = **AICSemi AIC8800** (D80/DC), SDIO mmc1 + UART BT — out-of-tree module.
 - Battery = **5000 mAh**, 1000 mA charge.
 - Input = **AXP2202 PEK** (power) + **LRADC** `keyboard_1350mv` 3 keys (volume) +
+
   userspace `trimui_inputd` for the main pad — *not* a pure USB MCU as first feared.
+
 - Shell on stock OS = **`adb` over USB-C** (adbd autostarts); serial console on ttyS0.
 - PMIC driven by vendor as **axp2202** at 0x34 (chip ID still to confirm on HW).
 
@@ -113,6 +116,7 @@ mind the phandle). Full validated board map: see `docs/BOARD-PINMAP.md`.
 ## 2. Review of existing DTS attempts
 
 ### `sun55i-t527-trimui-smart-pro_v0.1.1.dts`
+
 - ❌ `#include "sun55i-t527.dtsi"` — no such file in mainline (base is `sun55i-a523.dtsi`).
 - ❌ PMIC `axp2202@3a` on `&i2c0` — wrong addr (0x34) and wrong bus (it's on `r_i2c0`/s_twi0). compatible direction OK-ish.
 - ❌ References `&dsi0`, `&pwm0`, `&lradc`, `&gpadc`, `&codec_analog/digital` — none exist in mainline → won't build.
@@ -122,6 +126,7 @@ mind the phandle). Full validated board map: see `docs/BOARD-PINMAP.md`.
 - ⚠️ `simple-audio-card` widgets/routing are plausible scaffolding but unverifiable now.
 
 ### `sun55i-t527-trimui-smart-pro_v0.1.2.dts`
+
 - ✅ `#include "sun55i-a523.dtsi"` + compatible `allwinner,sun55i-a523` — correct base.
 - ❌ PMIC `axp717c@0x34` on `&i2c0` — right address, **wrong bus** (must be `&r_i2c0`).
 - ❌ Display reworked to **parallel RGB666** (`tcon0`, `lcd0_rgb666_pins`, `innolux,gc9503`) — **regression**: the panel is MIPI-DSI 4-lane (v0.1.1 was right).
@@ -165,10 +170,13 @@ buildable state is `sun55i-a523-trimui-smart-pro-s.dts` here (phase 1-2 only).
 ## 3. The one thing to verify first on real hardware
 
 `i2cdetect` the r_i2c0 bus and dump PMIC ID register:
+
 - Confirm PMIC at 0x34 and whether it answers as **AXP717** or **AXP2202**
+
   (board silk = AXP717C; vendor driver = axp2202; mainline only has axp717).
   *Strong signal it's axp2202:* vendor wifi/bt power rails are named
   `axp2202-aldo3/bldo1/bldo2` throughout — but still read the ID register.
+
 - Confirm which CPU/GPU regulator is populated (0x36 axp1530 / 0x41 tcs4838 / 0x60 sy8827g). → **answered on HW: axp1530@0x36** (0x41/0x60 absent).
 - `lsusb` / `dmesg` to identify the gamepad MCU and WiFi chip.
 - `cat /sys/.../power_supply/*/` for real battery design capacity/voltages.
@@ -178,32 +186,42 @@ buildable state is `sun55i-a523-trimui-smart-pro-s.dts` here (phase 1-2 only).
 ## 4. Phased bring-up plan
 
 **Phase 0 — toolchain & boot path**
+
 - Mainline U-Boot for A523 (or chainload from vendor U-Boot). UART0 console (PB pins).
 - Build kernel `defconfig` + arm64, our DTS. Boot from microSD first.
 
 **Phase 1 — console + storage** *(buildable today)*
+
 - chosen/serial0, `&mmc0` (SD), `&mmc2` (eMMC), `&r_i2c0` + PMIC stub.
 - Goal: kernel boots to shell over UART, sees SD + eMMC.
 
 **Phase 2 — power + USB + WiFi** *(buildable today)*
+
 - Full axp717 regulators + power button + battery; `cpu-supply` → CPU dcdc; OPP/cpufreq.
 - `&usb_otg`/`&ehci*`/`&ohci*`/`&usbphy`. Identify + enable gamepad MCU over USB (evtest).
 - `&mmc1` SDIO + WiFi node once chip identified.
 
 **Phase 3 — needs new/forthcoming SoC drivers**
+
 - Backlight: A523 PWM driver → `pwm-backlight`.
 - Analog sticks: A523 GPADC driver → `adc-joystick`.
 - Volume keys: depending on HW (LRADC or MCU).
 
 **Phase 4 — display (hardest, now fully specced)**
+
 - A523 Display Engine + MIPI-DSI driver (port from vendor / track upstream). Register
+
   maps: UM §5.1 (DE), §6.2 (MIPI DSI), §6.3 (TCON LCD). Addresses in `A523-DOCS-INDEX.md`.
+
 - Panel: **DSI1**, 4-lane RGB888, lanes **PD10–PD19**, reset **PD22**, **720×1280@60**,
+
   62 MHz pclk. Timings + full MIPI DCS init/exit sequences are in the vendor DTB —
   write a panel driver (or panel-mipi-dsi with the init blob) directly from them.
 
 **Phase 5 — audio, GPU (Mali), VPU**
+
 - A523 audio codec driver; GPU = **Mali-G57 (Valhall, Job-Manager)** → driver is
+
   **Panfrost** (kernel `drm/panfrost` + Mesa Panfrost/PanVK), NOT Panthor (Panthor is
   CSF-only). The GPU is **already fully upstream** (v7.1): node + binding + driver all
   present — `gpu@1800000` in `sun55i-a523.dtsi` (status=disabled). Board work is just

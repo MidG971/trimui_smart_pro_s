@@ -33,6 +33,7 @@ PORTING-NOTES.md §3 — but i2c chip IDs still need on-device confirmation.
 | **PMIC driver intent** | Vendor drives the PMIC as **axp2202** (282 hits vs 3 for axp717c). Silk = AXP717C. | rootfs strings; still must read i2c ID reg on HW |
 
 ## Still must confirm on hardware (recon.sh covers all of these)
+
 - PMIC i2c **ID register** at 0x34 on r_i2c0 → axp2202 vs axp717 (decides mainline driver/binding).
 - Which **CPU regulator** is populated: 0x36 axp1530 / 0x41 tcs4838 / 0x60 sy8827g (whichever ACKs). → **answered: axp1530@0x36**.
 - AIC8800 **exact variant** (D80 vs DC) from the firmware that actually loads.
@@ -45,34 +46,48 @@ All of the above came from the stock firmware package alone, before the console
 shipped. The process:
 
 1. **Identified the container format.** The stock `.awimg` carries magic `IMAGEWTY`
+
    (Allwinner LiveSuit image). binwalk's auto-carving produced mostly false positives
    (`data`, "FoxPro FPT", stray python `setuptools/` dirs), so it was discarded.
+
 2. **Key realization: the rootfs is stored uncompressed.** A `strings` scan of the
+
    raw image returned live shell scripts, `/lib/modules/...` paths and init logic —
    i.e. the Linux rootfs sits in the image as plaintext. That means **no unpacking,
    loop-mount, or root was needed** — every userland fact is greppable directly.
+
 3. **One-pass string index.** `strings -n 5 trimui_tg5050.awimg > /tmp/aw_strings.txt`
+
    (3.75M lines), then repeated targeted greps against that index for signature tokens:
    PMIC part numbers, WiFi/BT chip names, `modprobe`/`insmod` lines, init/`adbd`/getty,
    the input daemon, and battery parameters.
+
 4. **Separated proof from noise.** WiFi looked ambiguous at first (hundreds of "BCM4/
+
    Broadcom" hits). The disambiguator was *driver-load evidence*: the rootfs actually
    runs `modprobe aic8800_fdrv.ko` and ships `aic8800d80/`+`aic8800dc/` firmware, while
    every "Broadcom" hit traced to the udev hardware database
    (`ID_MODEL_FROM_DATABASE=BCM4350…`). Conclusion: AIC8800, the BCM strings are inert hwdb.
+
 5. **Cross-checked against the authoritative DTS.** Each hardware claim was confirmed
+
    against the decompiled vendor `vendor/trimui_smart_pro_source.dts` (the real DTB):
    battery `pmu_battery_cap=0x1388` → 5000 mAh, `lradc@2009800 keyboard_1350mv` 3 keys,
    the `wlan` SDIO node + power rails, and the PMIC on `s_twi0` (r_i2c0) at 0x34.
+
 6. **Confirmed mainline gaps via web.** Basic A523 support is in kernel v6.15;
+
    display/DSI are WIP; AIC8800 has no in-tree driver (out-of-tree module, Radxa V5.0).
+
 7. **Wrote `recon.sh`** to capture only what genuinely needs the powered device
+
    (i2c chip IDs, populated CPU regulator, AIC variant, gamepad kernel source, partition map).
 
 Tooling present on the workstation for this: `binwalk`, `strings`, `dtc`/`fdtdump`,
 `unsquashfs`, and `sunxi-fel` (the last doubles as the FEL brick-recovery net for day 1).
 
 ## Day-1 procedure
+
 1. `adb push recon.sh /tmp/recon.sh && adb shell 'sh /tmp/recon.sh' | tee recon-out.txt`
 2. `adb pull /tmp/live.dtb` (vendor ground-truth DTB for offline diffing)
 3. **Back up the eMMC before flashing anything** (dd partitions over adb, or via FEL — `sunxi-fel` is installed here).
@@ -93,15 +108,21 @@ diff the two firmwares. Only **two** partitions changed:
 **New authoritative data (usable now):**
 
 - **CPU DVFS ladders** (vendor `cluster{0,1}-opp-table`, production bin vf0100 — current
+
   since the DTB is byte-identical). Little cluster (cpu0–3, `reg_dcdc1`): 408 → **1416 MHz**,
   0.90 → 1.15 V. Big cluster (cpu4–7, `axp1530`@0x36): 408 → **1800 MHz** nominal (0.90 → 1.15 V),
   turbo bins 1992 @1.22 V / 2088 @1.24 V / **2160 @1.28 V**. Two cpufreq domains confirmed on
   the stock OS (`cpufreq/policy0` = little, `policy4` = big). → filled into
   `dts/staging/trimui-cpu-opp.dtsi`.
+
 - **GPU DVFS ladder** 150 / 200 / 300 / 400 / 600 / 648 / 696 / 744 / 840 / **888 MHz** (vendor
+
   `gpu-opp-table`; the draft previously stopped at 600). → filled into `dts/staging/trimui-gpu-opp.dtsi`.
+
 - **Vendor DVFS knobs** (for reference): per-cluster `cpufreq/policy{0,4}/force_{min,max}_freq`
+
   and `/sys/class/gpu_ctl/force_max_freq` (mali_kbase), reset to 0 (unclamped) at boot.
+
 - **Thermal:** the vendor kernel exposes **≥6 thermal zones** (the OSD reads `thermal_zone5`).
 - **Bluetooth attach** = `hciattach -n ttyAS1 aic` (vendor `ttyAS1` = mainline `ttyS1` → our `&uart1`).
 

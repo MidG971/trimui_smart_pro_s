@@ -20,10 +20,12 @@ The A523 BROM **does boot from the microSD on a normal power-on**, no button com
 **KNULLI Scarab** (a Batocera-based CFW), which boots this exact board from SD.
 
 - Earlier we wrote an SD the classic sunxi way (SPL at **8 KiB**, MBR) and it was
+
   ignored → we *wrongly* concluded "eMMC-first / raw-SD boot is dead." The real
   reason: this BROM boots the SD from **128 KiB**, and the SPL was at 8 KiB.
   (U-Boot docs: newer sunxi, incl. all arm64, check 8 KiB *then* 128 KiB; the
   vendor/KNULLI layout uses 128 KiB + GPT so it coexists with the partition table.)
+
 - Boot order is SD-then-eMMC: pull the (bootable) card and it boots stock from eMMC.
 
 **Vendor factory-restore (recovery, no PC):** put `trimui_tg5050.awing` (Allwinner
@@ -39,11 +41,13 @@ BROM ──128KiB──▶ SPL (DRAM init) ──▶ FIT{ BL31 + U-Boot + DTB } 
 ```
 
 ### SPL / DRAM — works
+
 `trimui-tg5050_defconfig` (avaota-a1 base + this board's DRAM params + `AXP@0x34`,
 `CONFIG_AXP_DCDC3_VOLT=1100`, LPDDR4 1.10 V). The SPL runs on real silicon and
 inits DRAM (first seen via FEL: `Executing the SPL... done.`).
 
 ### The 128 KiB SD-boot layout — solved, with a caveat
+
 Writing the *combined* `u-boot-sunxi-with-spl.bin` at 128 KiB does **not** work as-is:
 `board_spl_mmc_get_uboot_raw_sector()` (arch/arm/mach-sunxi/board.c) is supposed to
 add `(128-8)*2` sectors when it detects the "high" boot, but for the very-new A523
@@ -54,6 +58,7 @@ and write **`sunxi-spl.bin` @128 KiB + `u-boot.itb` @256 KiB separately** (GPT, 
 partition ≥ 2 MiB). With that, the SPL reliably loads U-Boot.
 
 ### BL31 — the wrong SoC was the hang; **fixed**
+
 Mainline TF-A has **no A523 platform** (only ≤ H616), so our first BL31 was a
 `sun50i_h616` stand-in. A wrong-SoC BL31 runs at EL3 right after the SPL and **hung
 there** — every 128 KiB attempt went black/FEL. Building a real **`sun55i_a523`**
@@ -82,6 +87,7 @@ Things ruled out along the way: ext4-vs-FAT boot partition (both fail the same),
 distro/bootstd vs a hardcoded `fatload…booti` (both fail), Volume− combo (no effect).
 
 ### CORRECTION (2026-07) — the MMC *clock* is verified correct; the blocker is reframed
+
 The "MMC driver fails" conclusion above needs a caveat. We later captured the vendor's
 **live MMC register state** (read from the running stock OS via `/sys/class/sunxi_dump`,
 which bypasses `STRICT_DEVMEM`) and checked our U-Boot's A523 MMC **clock / gate / reset**
@@ -98,6 +104,7 @@ or the **BL31→U-Boot (EL3→EL2) handoff** — which only a **UART** can show.
 with the handoff, not the MMC clock.
 
 ## FEL — works, but full-speed only
+
 Enter FEL from stock with `adb reboot efex`; SoC id `0x1890 = A523`. Distro
 `sunxi-tools` is too old (no A523 SRAM profile) — build from upstream master. **But
 FEL enumerates `bcdUSB 1.10` / full-speed** (64-byte bulk) and every bulk *data*
@@ -108,6 +115,7 @@ it was only ever useful for the tiny `version`/`sid` probes.
 ## Paths forward
 
 1. **Boot our kernel via the VENDOR U-Boot — explored, blocked by the DTB.** KNULLI ships
+
    the vendor `boot0.img` (@128 KiB) + `boot_package.fex` (@16 MiB) — a U-Boot 2018.07 whose
    **MMC works**, with `booti`/`fatload`/`ext4load` — it boots an **Android boot.img v0**
    (kernel@0x40080000, ramdisk@0x42000000, tags@0x40000100, page 2048, `sun55i_arm64`).
@@ -120,13 +128,19 @@ it was only ever useful for the tiny `version`/`sid` probes.
    OrangePi-4A board uses a *different* vendor U-Boot config (extlinux + a separate `.dtb`,
    boot0@8 KiB), which is cleaner, but its `boot_package` is board-specific.
    (KNULLI board: `knulli-cfw/knulli-linux : board/allwinner/a527/{trimui-smart-pro-s,orangepi-4a}`.)
+
 2. **SPL Falcon mode** (`CONFIG_SPL_OS_BOOT`): the mainline SPL loads kernel+DTB from
+
    raw sectors with its *working* read and jumps straight to the kernel, bypassing
    U-Boot. Real, but fiddly and still blind.
+
 3. **Get a UART on PB9/PB10 and see where U-Boot dies** — the clean path. Since the MMC
+
    clock/gate/reset is verified correct (see the correction above), the UART is to catch the
    init-time MMC probe or the BL31→U-Boot handoff, *not* to re-check the clock.
+
    - **Heads-up once the UART is live (linux-sunxi, 2026-10):** on Allwinner DW UARTs, register
+
      offset `0xc0` is the **RS485 control reg, not DLF** — the generic DLF auto-probe misdetects it
      and writes divisors into RS485, corrupting the console (A523 reads back `0x9f`, not a contiguous
      `2^n−1` mask). If the mainline console is garbled, refine DLF detection / use the `SKIP_SET_RATE`

@@ -151,12 +151,17 @@ clock-lane duty) is where help is now most useful.**
 A read-only sampler (512 samples over ~200 ms with the pipeline active) pins the dynamic failure:
 
 - **`BASIC_CTL0.INST_ST` (bit0) = 1 in every sample** — the DSI instruction FSM runs *perpetually*
+
   and never completes a transfer.
+
 - **`TCON GINT0.TRI_FINISH_INT` (bit11) never asserts**, and **DE `GLB_STS.FRAME_END` (bit0) never
+
   asserts** — both completion signals are gated on the transfer finishing, which it never does.
   `VBLANK_INT` does fire, and the DSI `curr_line` (`0x2e0`) sweeps the full 0..1308 and wraps, so
   the TCON timing generator runs normally.
+
 - **DSI `debug_fifo` (`0x2f4`) reads `0xF0000000` (fill ≈ 0) vs stock `0xF0380000` (fill `0x38`≈56)**
+
   — i.e. **our DSI pixel FIFO is empty/starved where the working stock keeps it fed.**
 
 So the timing runs but no pixel data reaches the DSI: the **DE→TCON→DSI FIFO feed** is the open
@@ -210,16 +215,23 @@ asserting CPU-IF `TRIGGER_START` (bit1).
 Result on hardware (read-only sampler, 512 samples, pipeline active):
 
 - **DE `GLB_STS` (`0x5008104`) now reads `0x011`/`0x111` alternating** — `FRAME_END` (bit0) asserts
+
   in *every* sample and **`RT-active` (bit8) now toggles**. Both were frozen at `0` across this
   entire investigation; this is the **first time the DE completes frames.** (Caveat: with a forced
   full reload every 18 ms, some of `FRAME_END`/BUSY is the apply cycle — but `RT-active` had never
   set at all before, and does now.)
+
 - CPU-IF (`0x5502060`) `= 0x10010007` — `TRIGGER_START` set, confirmed in all 512 samples.
 - **DSI `debug_fifo` (`0x55082f4`) still reads `0xf0000000` (starved)** vs stock `0xf0380000` — the
+
   pixel FIFO is **still empty**.
+
 - TCON CPU-IF `rd_flag` (bit22) **never asserts** across all 512 samples — the TCON never initiates
+
   a read of the DE output.
+
 - **Visual change on the glass:** the fine flickering vertical-stripe pattern is **not new** — it
+
   was already present and captured on video in an earlier session (2026-10-20). The one *delta* from
   this experiment is that the panel is now **noticeably darker/blacker** than before (the grey field
   dropped in luminance; the stripes remain). So the DE now completing frames shifts the panel's
@@ -243,10 +255,13 @@ ran the manual software trigger (`AUTO=0`). Setting it on HW (`CPU_IF 0x10010007
 the missing consume-side piece:
 
 - The DE→TCON→DSI path went from **completely dead** (DSI `debug_fifo` frozen at `0xf0000000`, FSM
+
   parked at instr `…2`) to **live**: the FIFO fills/drains, the DSI FSM runs the **HS pixel-transfer
   instruction** (`0x00300003`, instr `…3`), `curr_line` sweeps, and the DE is slaved to the TCON's
   reads. Pixels transfer for the first time.
+
 - **Pattern-generator proof (decisive):** feeding the TCON's internal **colour-bar** generator
+
   (`TCON0_CTL.src_sel=1`) *through* the now-live transfer puts **faint colour bars on the glass**.
   Since the source is the TCON, not the DE, this proves the **entire TCON→DSI→DDIC chain decodes
   real pixel data end-to-end** — the link and the DDIC work. It also isolates the remaining fault to
@@ -262,11 +277,16 @@ lines over the bars, not a stable image. Ruling out, on HW, with live register p
 while watching the panel:
 
 - **Not CPU-IF block pacing.** Swept `start_delay` (CPU_TRI2) 5→1100 and `block_space` (CPU_TRI0)
+
   0→1000: the flicker and the FIFO behaviour are **invariant** at every value.
+
 - **Not the pixel clock.** Swept `dclk` divider 1→8 (62→7 MHz): invariant, DSI instr unchanged. In
+
   CPU-IF mode the dclk divider does not gate the transfer rate.
+
 - **Not DE content.** The flicker is identical with the TCON pattern generator (DE out of the loop).
 - The wide FIFO swing (`0x00`↔`~0x200`) that first looked like a pacing bug is a **red herring** —
+
   a fast fill/drain cycle sampled at random phase; the transfer is working.
 
 **Leading remaining hypothesis — continuous-stream sync, not a per-frame write.** A "GRAM-hold" test
@@ -298,12 +318,17 @@ what the vendor does. Stock runs the plain **manual-trigger 8080**, and paces it
 **tearing-effect (TE)** signal:
 
 - The panel's init sequence **already ends with DCS `0x35` (SET_TEAR_ON)** — the blob tail
+
   `05 14 01 35`, which `trimui_panel_replay()` emits as a one-byte DCS write. **The DDIC's TE output
   is already enabled by our own driver**; the gap was never the panel.
+
 - There is no `te-gpio`; TE returns **over the DSI link** and drives the `5508000.dsi1` interrupt at
+
   a measured **62.7/s — exactly one per frame** (62.7 Hz). Stock's **DSI interrupt-enable
   `0x5508200 = 0x3`** arms that per-frame source; the vendor ISR re-triggers each frame in sync.
+
 - Our own pipeline already *streams* pixels (the AUTO test: FIFO fills ~`0xf038`, `curr_line`
+
   sweeps). The one thing missing is **starting each frame's block transfer on the TE** instead of
   free-running — which is exactly why a free-running (AUTO or hrtimer) stream tears/flickers.
 
@@ -330,8 +355,6 @@ register-only sanity step first) is staged against the live tree.
 (Longan 5.15.147) via `/sys/class/sunxi_dump` + `devmem` — anyone can repeat them with the panel lit.
 The panel's `0x35` is already in `panel-trimui-smart-pro-s.c`'s init blob; the TE-pacing change is a
 DSI-interrupt handler plus the three register values in this table.*
-
-
 
 > **TL;DR (updated 2026-10-19)** — The blocker this document was originally written about
 > (*"the TCON is clocked and out of reset but every register reads zero, `CTL` writes don't stick,
@@ -367,9 +390,12 @@ mixer0 (DE33) → tcon_top[mux 1] → tcon-lcd1 @0x5502000 → dsi1 @0x5508000 (
 ```
 
 - Panel is driven through the **TCON CPU-interface (8080)** path (`pixel_cpu_trigger`), DSI in
+
   **non-burst** video (`MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_LPM`).
+
 - `tcon_tv0` is disabled (no HDMI on this board) so `tcon-lcd1` is CRTC-0.
 - Provisional display driver set (BSP-derived, not upstream-clean yet):
+
   `kernel/harvest-sun55i-de/drm-display-provisional.patch` + the DT fragments in `dts/`.
 
 ---
@@ -479,12 +505,19 @@ healthy in sysfs while dead: check `pm_genpd_summary` before and after the probe
 
 - Full pipeline binds: mixer0, tcon_top, tcon-lcd1, dsi1, combo-phy, panel; `fb0` + `card0/1/2`.
 - `sun55i_de: mode_set 720x1280`, `enable 720x1280 port2chn_mux=0x80`, `TCON-TOP-DE: mixer=0 tcon=1
+
   PORT_SEL=0x1`, `SUN4I-TCON-DBG ch0 en=1 dclk=48000000`.
+
 - DSI transmits: `SUN6I-DSI-VID: CTL0=0x00030001 CTL1=0x00000015`, HS clock 288 MHz for a 48 MHz
+
   pixel clock, non-burst.
+
 - TCON enabled, scanning, interrupting. Backlight on. **Every atomic commit completes** — no more
+
   10 s stalls, so boot is ~33 s faster.
+
 - RCQ pool: the mixer needs a **low `reserved-memory` CMA** (`alloc-ranges 0x43000000`); the DE DMA
+
   only reaches ~`0x4b000000`, and without it the mixer bind fails `-34`.
 
 ---
@@ -549,15 +582,20 @@ Everything with a stock reference now matches: DETOP `000/004/008/010/014/018/01
 Status of the leftovers (updated 2026-10-19):
 
 1. ~~**The RCQ has never been inspected.**~~ **CLOSED 2026-10-19.** `use_rcq` is a live module
+
    param and the MMIO-direct fallback works: with `use_rcq=N` the hardware read-back
    `hw_laddr=44100000` equals our framebuffer, so both commit paths latch. (The older note
    claiming "AHB never latches" predated the power-domain fix and was an artefact of it.)
    The RCQ was not the problem.
+
 2. ~~**detop `0x018`**~~ **CLOSED 2026-10-19.** Not the layer framebuffer pointer — the real
+
    one reads back as `0x44100000` through the mixer's MMIO. The stock capture mislabelled it:
    nothing in our driver writes `0x18`, and the vendor's own sun55iw3 map has no `0x8018`
    entry (its neighbour `0x8014` is `DE_VER_CTL`, which also reads identically on both).
+
 3. DSI `0x004` = `0x0a070000` vs stock `0x00020004`; DSI `0x2f4` = `0xf0000000` vs stock
+
    `0xf0050000`. (TCON1 `0x004` is `GINT0`, interrupt enables — expected to differ.)
 
 ### Note on the frame IRQ at idle
@@ -693,11 +731,17 @@ conclusion that nothing was being decoded — that was correct on the evidence t
 wrong.
 
 **What remains:** the transfer starves after a few lines at the top. Narrowed so far:
+
 - `block_space` 84 -> 506 extends the decoded region; **700/1000/1266/1600 all plateau**, so the
+
   inter-packet gap is no longer the limit.
+
 - the per-frame re-trigger is **not** the cause: `retrig_disable=Y`, a 17 ms period and the
+
   default were visually identical.
+
 - `TRI1 = 0x4ff` confirms all 1280 lines are requested; `TRI2 = 0x013b000a`
+
   (start_delay 315, trans_start 10) has not been swept yet.
 
 **A bug we shipped, now fixed:** earlier revisions of
@@ -717,25 +761,36 @@ weaker than it reads. To be re-settled.
 ## 6. Open questions — where fresh insight would help most
 
 1. **Domain ↔ block mapping.** Which pck-600 domain actually contains TCON-LCD0/1, TCON-TOP and the
+
    DSI host on A523/T527 — `VO0`, `VO1`, or split? We pinned VI/VO0/VO1 always-on because the vendor
    DT does, but the cleaner fix is `power-domains = <&pck600 PD_VOx>` on the consumers. Does anyone
    have the authoritative mapping?
+
 2. **Is this generic to sunxi genpd providers?** Any Allwinner SoC whose DT under-describes domain
+
    consumers should hit the same `sync_state()` sweep. H616/H6 DE33 users: does
    `pm_genpd_summary` change across your display probe?
+
 3. **The DE33 RCQ list** (no longer blocking — see §5d). Still of interest: is there a
+
    known-good reference for an A523/H616 DE33 RCQ head array and list? We now run with
    `use_rcq=N` proven to work too, so the two can be compared.
+
 4. ★ **A transfer that starves after a few lines (§5g)** — the panel now decodes, but only
+
    the first lines of each frame arrive. `block_space` past ~506 makes no difference, the
    per-frame re-trigger is not the cause, and `block_num` requests all 1280 lines. On a
    CPU-IF/8080 DSI panel, what else gates how much of a frame actually gets pushed?
+
 5. ~~**detop `0x018`**~~ — closed, see §5d. Not a framebuffer pointer.
 6. **In-band DSI TE** on `sun6i_mipi_dsi` / A523 — usable for per-frame sync without a GPIO?
+
    The panel enables TE (`DCS 0x35 SET_TEAR_ON`) but the vendor DTS routes **no TE pin**
    (DSI1 is exactly `PD10`–`PD19`, no `te-gpios`), so it is not available as a GPIO IRQ.
    (Note: this document previously claimed the host is TX-only. It is not — see §5f.)
+
 7. Anyone on the sister **A133 Smart Pro** (same CPU-IF DSI, per-frame trigger) — how did you wire
+
    `TRI_FINISH` → vblank cleanly?
 
 ---
@@ -753,20 +808,33 @@ not the blocker.
 ## 8. Reproducibility
 
 - Base: mainline **v7.3-rc7**. Build recipe + patches + DT: this repo (`kernel/patches/`, `dts/`,
+
   `kernel/harvest-sun55i-de/`).
+
 - The power-domain fix is `kernel/patches/0039-pmdomain-sunxi-pck600-keep-A523-VI-VO0-VO1-always-on.patch`;
+
   it applies cleanly to the pristine v7.3-rc7 `drivers/pmdomain/sunxi/sun55i-pck600.c` and is the
   exact source built for the measurements in §2.
+
 - The D-PHY analog values are `kernel/patches/0040-phy-sun55i-dsi-combo-use-the-captured-analog-values.patch`,
+
   likewise verified to apply to the pristine v7.3-rc7 file.
+
 - Every register figure quoted here is reproducible with `kernel/debug/dedump/` — build it against
+
   the same tree, `insmod` it on the device (it self-unloads) and read `dmesg | grep DEDUMP`, then
   diff against `docs/STOCK-DSI-REGISTERS.md`.
+
 - Display: `drm-display-provisional.patch` (BSP-derived, not upstream-clean) + `dts/trimui-de33.dtsi`
+
   (+ low CMA) + `dts/trimui-de-reconcile.dtsi` + `dts/trimui-panel.dtsi`.
+
 - To reproduce the original failure, simply revert patch 0039 and watch `pm_genpd_summary` across
+
   `modprobe sun8i_mixer`.
+
 - On-HW status: boots; Wi-Fi/Tailscale, storage, thermals (5 zones + working pwm-fan), audio,
+
   gamepad, side board all working. **Display: pipeline live, image pending (§5).**
 
 ---
@@ -776,19 +844,30 @@ not the blocker.
 Earlier revisions of this document pursued, and can now be closed out:
 
 - *"`enable_vblank()` runs before `atomic_enable`, so `TRI_FINISH_ENABLE` is lost"* — plausible, but
+
   not the cause; `GINT0` is armed correctly once the block has power.
+
 - *"The a523 CPU-IF config path is skipped because `tcon->pixel_clk` is NULL"* — the gating was
+
   real and is now fixed (§5a); it was **not** why the TCON read zero, though. The registers were
   unpowered.
+
 - *"Supplying the `"pixel"` clock breaks the TCON bind, and the cause is
+
   `sun4i_tcon_of_get_id_from_port()` failing to resolve the id"* — **wrong on the cause**, and
   stated in an earlier revision of this document. The `-5` was `-EIO` from the register read-back
   in `sun8i_tcon_top_set_displl()`, i.e. the unpowered VO domain again. The id resolves correctly
   and the clock is now in the DT (§5a).
+
 - *"A DE power-up transient browns out a shared rail / trips a board-level latch"* — wrong. There
+
   was no transient and no latch; `sync_state()` switched the domains off deliberately.
+
 - *"Display and the side board are mutually exclusive on mainline"* — wrong, and now disproven on
+
   hardware: both run together.
+
 - *"The panel displays; what remains is image quality"* — stated here earlier on
+
   2026-10-19 after the reset-polarity fix changed what the panel shows. Retracted the same
   day: see §5f. The change was real, the interpretation was not.

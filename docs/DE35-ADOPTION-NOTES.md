@@ -53,10 +53,14 @@ ships its **own** DE33 support (`sun8i_mixer.c` `SUN8I_MIXER_DE33`), and ut-slay
 
 **The clean path (our original plan, now confirmed): use v7.2's MAINLINE DE33 driver + our
 own mixer cfg (patch 0008); skip the ut-slayer RCQ backend entirely.** Verified at build time:
+
 - `v7.2-rc3` + our keep-set (**including 0008**, our `sun55i_a523_mixer0_cfg`) + the clean
+
   foundation (IOMMU `0025/29/47/49/50`, CCU-display `0026/27/28`, glue `0024`) → **`drivers/gpu/
   drm/sun4i/` builds CLEAN, 0 rejects.** No fork to forward-port.
+
 - ut-slayer's **DT** patch **`0036`** (the DE33 SoC nodes: `de` / `display_clocks` /
+
   `mixer0@100000` / `de_sram` / `tcon_top@5500000`, all `sun50i-h6/h616` compatibles) **applies
   clean** and **every CCU clock it references resolves on v7.2** (CLK_DE/BUS_DE/RST_BUS_DE/
   DISPLAY0_TOP/TCON_TV0/MIXER0…). So 0036 is our DE33 DT base.
@@ -78,6 +82,7 @@ board DTB + `CHECK_DTBS=y`, then Phase B (boot microSD + modetest on `card0-DSI-
 > the DE-v35x core as a cherry-pickable subset. It is not. See "Reality check".
 
 ### Reality check — the DE-v35x core is an iterative HW-tuned branch, not a clean series
+
 Enumerating every ut-slayer patch that touches a DE **driver** file
 (`sun55i_de.c/.h`, `sun8i_mixer.c/.h`, `sun4i_crtc.c`, `sun8i_{ui,vi}_layer.c`)
 shows the real span is **0030 → 0078 (~25 patches)**, not the 10-patch subset the
@@ -97,6 +102,7 @@ timing/quiesce/RCQ hacks are only meaningful once validated on silicon
 (hardware-testing-prevails). **Do not forward-port it blind.**
 
 ### Clean, HW-independent foundation — VERIFIED this session (apply + compile)
+
 These apply with **zero rejects** on `v7.2-rc3 + our keep-set` and **compile
 clean** (`sun50i-iommu.o` + `ccu-sun55i-a523.o`, exit 0). They are SoC-generic
 and worth landing independent of the DE core:
@@ -107,17 +113,20 @@ and worth landing independent of the DE core:
 | **display-engine glue** | 0024 | `sun4i_drv.c` — `allwinner,sun50i-h6-display-engine` of_match reuse |
 
 ### DE-v35x core — the HW-tuned chain (adopt as a whole, WITH the device)
+
 | Group | Patches | Notes |
 | :--- | :--- | :--- |
 | **DE-v35x driver + all fixes** | 0030, 0032, 0033, 0034, 0040, 0045, 0046, 0051–0055, 0059–0070, 0078 | `sun55i_de.c/.h` RCQ backend + the full iterative fix train; 0040 flattens `sun55i_a523_mixer0_cfg` (**supersedes our 0008**). Forward-port the squashed set; expect real hunk-resolution (base delta) + retarget the *output* HDMI→DSI. |
 | **SoC DE dtsi** | 0036, 0037 | `de`/`bus@5000000`/`mixer@100000`/`tcon-top@5500000` + IOMMU nodes — **hand-reconcile with our 0003**; wire `tcon-top → our tcon1 (LCD) → dsi1 → panel`, **not** their `tcon-tv → HDMI`. (0056 = HDMI audio, skip.) |
 
 ### Skip — HDMI-specific (we use DSI, not HDMI)
+
 `sun8i_hdmi_phy.c`, `sun8i_dw_hdmi`, TCON-TV bits of 0022, `sun8i_hdmi_*` and all
 `sun55i-t527-orangepi-4a.dts` board patches; 0056 (HDMI audio). Their `.config`
 hunks (0040 touches `.config`) — we use `kernel/trimui.config`.
 
 ## Reconciliation with our existing display work
+
 | Ours | Decision |
 | :--- | :--- |
 | `0001` DSI host, `0002` combo-PHY, `0007` panel | **KEEP** — DSI-only, no overlap with their HDMI path |
@@ -126,21 +135,32 @@ hunks (0040 touches `.config`) — we use `kernel/trimui.config`.
 | `0003` SoC display pipeline dtsi | **RECONCILE** — keep our `tcon1`/`dsi1`/`dsi1_combo_phy` nodes; **drop our skeleton `de@5000000` + `display-top@5500000`** (their `0036` provides the real `de`/`mixer`/`tcon-top`); rewire `tcon_top → our tcon1 (LCD) → dsi1 → panel`, not their `tcon-tv → HDMI`. (`0003` also had a stray committed `sun55i-a523.dtsi.orig` — **fixed 2026-07-20**.) |
 
 ## Execution order (revised 2026-07-20)
+
 1. Fresh v7.2-rc3 + our keep-set (all of `0001–0025` **except** `0003`=reconcile,
+
    `0008`=drop). Apply with `-F3` fuzz (base-delta context drift is expected).
+
 2. Apply the **clean foundation** (IOMMU `0025/29/47/49/50`, CCU `0026/27/28`,
+
    glue `0024`) — zero-reject, already compile-verified.
+
 3. Forward-port the **whole DE-v35x chain `0030–0078` as a squashed unit**
+
    (not cherry-picked — 0032 is a hard prereq); resolve the 6.18.38→v7.2 hunks.
+
 4. Re-apply/keep our DSI stack (`0001/0002/0004/0007`), `0008` stays dropped.
 5. Hand-write the reconciled SoC DT: their `de`/`bus`/`mixer`/`tcon-top` + our
+
    reconciled `0003` `tcon1`/`dsi1`/`combo-phy`, OF-graph **tcon-top → tcon1 →
    dsi1 → panel**.
+
 6. `make dtbs` + `dt-validate` + compile the DE/mixer objects.
 7. **On hardware:** `modetest` a test pattern → the internal panel lights, then
+
    port over Juan's RCQ/quiesce/AHB workarounds against *our* silicon's behaviour.
 
 ## Scope (corrected)
+
 Bigger than the old estimate: **~35 patches** (the ~25-patch iterative DE-v35x
 core + IOMMU/CCU/glue foundation + 2 SoC-DT patches) plus the HDMI→DSI output
 rewire. The DE core is a **live HW-debugging branch with reverts and `vN`

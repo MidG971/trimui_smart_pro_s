@@ -3,6 +3,10 @@
 
 # Display driver port — status & plan
 
+> **2026-12-28: the display is fully working on HW** — fb0, 720×1280 panel streaming ~56–63 Hz,
+> games render; the colour (YUV↔RGB) and panel-IC-heat items below are resolved. This file remains as
+> the historical bring-up log. Remaining: clean upstreaming. See README / wiki Status.
+
 Live status of the MIPI-DSI display bring-up for the Trimui Smart Pro S (A523 / sun55iw3).
 Background and the decoded panel spec are in [`DISPLAY-NOTES.md`](DISPLAY-NOTES.md);
 this file tracks the *driver port* itself.
@@ -37,12 +41,17 @@ it, on top of the PHY/TCON work recorded below:
 > upstream-shaped patches is the tracked follow-up.
 
 - **RCQ (Register Config Queue) arm timing.** The A523 DE-v35x latches its DE33 registers via RCQ,
+
   and the commit must be *armed in the active region* (the driver was arming in blanking).
   Direct-MMIO writes only ever hit a shadow that never latched — the real "mixer not feeding a
   frame" root cause. With `use_rcq` + arm-at-target the RCQ ACCEPTs/FINISHes and the layer latches.
+
 - **TCON CPU-interface (8080) trigger.** The DSI is driven a frame at a time via the TCON's CPU-IF
+
   trigger (stock 720×1280 timing), not a free-running RGB vblank.
+
 - **DSI1 clock gate (the killer).** The panel is on **DSI1**; the tcon-top clock gate needs
+
   **bit 17** (dsi1), not just bit 16 (dsi0). With only bit 16 the DSI FIFO stayed empty → backlight
   but no image. Opening bits 16|17 fills the FIFO → image.
 
@@ -51,19 +60,27 @@ Follow-up: bypassing a stale device-output CSC cleared the *gross* channel corru
 (an 11 %-fast 69 MHz was over-driving the panel).
 
 **OPEN items (the display is not finished):**
+
 1. **Colour — a YUV↔RGB conversion in the DE/DSI output path is still wrong.** The DCSC bypass fixed
+
    the gross corruption but colour is not yet correct. Suspects: DE output pixel format / FMT_CTL vs
    the DSI RGB888 packing (dt=0x3E) vs a lingering CSC selecting a YUV matrix.
+
 2. **Continuous-refresh robustness** — the CPU-interface DSI needs a robust **per-frame retrigger**;
+
    the current path can starve (the retrigger leans on an IRQ that genirq can disable). Closely tied
    to item 2b below.
+
    - **2b. Keep the CRTC/mixer active.** On the bring-up rootfs the framebuffer console blanks
+
      (`fb0 blank=4`) ~10 s after boot and the DE mixer power-gates (`mixerGLB=0`); with no getty /
      no DRM client driving frames, nothing re-composits. It cannot be re-enabled at runtime here
      (`modetest` segfaults, `FBIOBLANK` unblank → EBUSY, sysfs blank write ignored, `/dev/fb0` writes
      land in the fbdev buffer but the gated mixer never scans them). Needs a driver fix to hold the
      CRTC active (or a working DRM modeset client), not a runtime poke.
+
 3. **Clean upstreaming** — reshape the stack into upstream-acceptable patches, coordinating with the
+
    in-flight mainline DE33 rework rather than duplicating it.
 
 **2026-09-22 (replacement board):** the DSI1-gate fix was re-confirmed on fresh hardware — the
@@ -82,15 +99,22 @@ and the DSI + panel are up in video mode. Two committed fixes got us here:
 
 **Combo-PHY (committed `fd79778`) — the DISPLL locks on HW.** Four stacked bugs, all found by
 on-device instrumentation (register read-backs):
+
 - **Missing APB clock (the master bug):** the DT node had only `CLK_COMBOPHY_DSI1` (the 1188 MHz
+
   functional clock); the register block is gated by `CLK_BUS_MIPI_DSI1` (the same "bus" clock the
   DSI host uses). Without it every register access hit a dead block — the driver's own read-back was
   all-zero, including `PLL_REG0`'s non-zero reset defaults. Added it as "bus" + `CLK_COMBOPHY_DSI1`
   as "mod".
+
 - **`ENLDOR` register-bit misdefine:** the DISPLL reference-LDO enable was `BIT(15)` (a reserved bit)
+
   instead of `BIT(18)`, so the LDO was never turned on.
+
 - **Wrong ANA0/ANA4 analog trim** (from a BSP config *table* with a different register layout) →
+
   decoded the correct field values from the BSP `dsi_dphy_open()`: `ANA0=0x44`, `ANA4=0x844635ee`.
+
 - **Halved PLL VCO dividers** → matched the BSP (VCO = 24 MHz × n, ÷(p+1)(m0+1); m1 = LP divider = 2).
 
 Result: `pll_enable lock ret=0 dbg0=0x07700000`, `phy_power_on=0`, panel attaches over HS.
@@ -153,12 +177,15 @@ The most important update since the boot milestone: **mainline caught up.** `drm
 of our out-of-tree display work is redundant and the plan simplifies dramatically.
 
 **Already upstream** (verified on the tree, `build-host:/root/opi4a-de33`):
+
 - **DSI host** — `sun6i_mipi_dsi.c` has the `allwinner,sun55i-a523-mipi-dsi` variant.
 - **TCON-LCD** — `sun4i_tcon.c` has the `allwinner,sun55i-a523-tcon-lcd` quirks.
 - **DE33 mixer** — `sun8i_mixer.c` has `sun55i-a523-de33-mixer-0` (`sun55i_a523_mixer0_cfg`).
 - **SoC DT pipeline** — `sun55i-a523.dtsi` wires `de`/`mixer`/`tcon-top` (enabled) →
+
   `tcon1@5502000` + `dsi1@5508000` (disabled, board-enabled) + a `dsi1_combo_phy@5509000`
   node, OF-graph complete.
+
 - **Jernej Škrabec's DE33 fixes** ("drm/sun4i: Assorted display fixes") — merged (01–12).
 
 **So our `0001` (DSI host), `0003` (SoC pipeline dtsi), `0004` (TCON-LCD), `0008` (DE33 mixer)
@@ -169,11 +196,15 @@ because upstream `sun6i_mipi_dsi` now registers a **drm_bridge** — the very fi
 probe-defer we chased. That whole class of blocker is solved upstream.
 
 **Still uniquely ours (keep):**
+
 - **`0002` combo-PHY driver** — mainline references `allwinner,sun55i-a523-dsi-combo-phy` in the
+
   DT but ships **no driver** for it. The novel piece (and our DSI `-110` suspect).
+
 - **`0007` panel driver** — `panel-trimui-smart-pro-s` (compiles clean on drm-misc-next).
 - **`0006` PWM driver** — backlight only; optional for first scanout.
 - **The board DTS** — mainline has no A523 board with a DSI panel; ours enables the pipeline +
+
   adds the panel node.
 
 **New plan (staged, gated on the UART console):** base on **drm-misc-next**, drop the four
@@ -221,7 +252,9 @@ wholesale (it is not upstreamable).
 ### Already in mainline 6.19 (big de-risk)
 
 - **CCU** `ccu-sun55i-a523` already exports every display clock: `mipi-dsi1` (0xb28),
+
   `bus-mipi-dsi1` (0xb4c), `tcon-lcd1`, `combophy-dsi1` (0xb70), `bus-de` (0x60c).
+
 - **DSI host** `sun6i_mipi_dsi.c` supports A31/A64/**A100** — same IP as the A523.
 - **D-PHY** `phy-sun6i-mipi-dphy.c` has an A100 variant (reference for the combo-PHY).
 - **TCON** `sun4i_tcon.c` goes up to `sun20i-d1-tcon-lcd` (DSI-capable) — extend it.
@@ -239,8 +272,11 @@ host port is a **variant add**, not a rewrite. The novel work is the **combo-PHY
 - [x] BSP source located + cloned; DSI host IP confirmed == mainline.
 - [x] **DSI host: `allwinner,sun55i-a523-mipi-dsi` variant added** to `sun6i_mipi_dsi.c`
       + DT binding — compiles clean (linux 6.19). See
+
       [`../kernel/patches/0001-drm-sun4i-dsi-add-sun55i-a523-MIPI-DSI-host-variant.patch`](../kernel/patches/0001-drm-sun4i-dsi-add-sun55i-a523-MIPI-DSI-host-variant.patch).
+
 - [x] **Combo-D-PHY driver** — `allwinner,sun55i-a523-dsi-combo-phy`, base
+
       0x05509000. New driver `kernel/drivers/phy-sun55i-dsi-combo.c` (ported from
       BSP `phy/sunxi_dsi_combophy.c`); integrated DISPLL PLL programmed from the
       `hs_clk_rate` passed via `phy_configure()` (so no separate clock provider).
@@ -249,21 +285,29 @@ host port is a **variant add**, not a rewrite. The novel work is the **combo-PHY
       (W=1) as a module against 6.19. Clock = `CLK_COMBOPHY_DSI1`, reset
       `RST_BUS_MIPI_DSI1` (shared with the host). *Unverified until hardware:* PLL
       band math + analog trim are faithfully ported but untested on silicon.
+
 - [x] **TCON-LCD** sun55i compat — `allwinner,sun55i-a523-tcon-lcd` added to
+
       `sun4i_tcon.c` (reuses the D1 LCD quirk: channel-0, `dclk_min_div=1`, r40
       mux) + binding. `kernel/patches/0004-…`. Builds clean.
+
 - [x] **SoC dtsi nodes** — `dsi1`/`dsi1_combo_phy`/`tcon1` (real, default-disabled)
       + `de`/`display-top` (disabled skeletons, **no** compatible so they can't
+
       mis-bind until a DE driver exists) added to `sun55i-a523.dtsi`, OF graph
       de→tcon1→dsi1→panel. `kernel/patches/0003-…`. `make dtbs` clean; `dt-validate`
       passes. The board can now `#include trimui-panel.dtsi` (labels resolve).
+
 - [x] **PWM** — `pwm-sun20i` driver (PWM v2 IP; ported from A. Shubin's D1 driver
       + `allwinner,sun55i-a523-pwm` compatible) in `kernel/drivers/pwm-sun20i.c`;
+
       `pwm0@2000c00` node added to the SoC dtsi (clocks bus/hosc/apb0 = CLK_BUS_PWM0/
       osc24M/CLK_APB0, reset RST_BUS_PWM0). `kernel/patches/0005` (node) + `0006`
       (Kconfig/Makefile). Builds clean on v7.1; the full **board+panel+pwm DTB
       now builds** (`make dtbs`, all of pwm/dsi/phy/panel nodes resolve).
+
 - [x] **Panel** — `panel-trimui-smart-pro-s` DRM DSI driver
+
       (`kernel/drivers/panel-trimui-smart-pro-s.c`, compatible
       `trimui,smart-pro-s-panel`): 720x1280@60, 4-lane RGB888, reset PD22 (120 ms),
       power0/power1 supplies, backlight; replays the vendor init/exit DCS blobs in
@@ -271,7 +315,9 @@ host port is a **variant add**, not a rewrite. The novel work is the **combo-PHY
       on v7.1. `kernel/patches/0007` (Kconfig/Makefile) + binding. The DT panel
       node was slimmed to standard properties (driver owns mode/lanes/init) — this
       also dropped a stray `0x20` byte that had corrupted the init blob in the DTS.
+
 - [ ] **DE3.5 mixer/CRTC** (`display-engine-v350`, 0x05000000) — the remaining
+
       blocker for any lit pixel (DSI+PHY+TCON probe, but nothing feeds the TCON).
       **De-risked:** v7.1 mainline now has DE33 support in `sun8i_mixer.c`
       (`SUN8I_MIXER_DE33` + the H616 cfg), and the A523 DE3.5 is DE33-class — so this
@@ -301,6 +347,7 @@ The Trimui now boots mainline Linux (SPL → BL31 → U-Boot → kernel → shel
 with the display stack built-in, the full DE33 pipeline comes up. Two fixes were the key:
 
 1. **`tcon1_out` OF-graph endpoint must be `@1` (reg=1)** — see `dts/trimui-de-reconcile.dtsi`.
+
    `sun4i_tcon_probe` calls `drm_of_find_panel_or_bridge(node, port 1, endpoint 0)`; with the
    TCON's DSI output endpoint at the implicit reg 0, that lookup *matched* it, followed to the
    DSI host (which is neither a panel nor a bridge), and returned `-EPROBE_DEFER` **forever** →
@@ -308,7 +355,9 @@ with the display stack built-in, the full DE33 pipeline comes up. Two fixes were
    sidesteps this by putting `tcon0_out_dsi` at `endpoint@1`; doing the same (reg 1 + the
    port's `#address/#size-cells`) makes the lookup return `-ENODEV`, the TCON binds, and the
    DSI links back via its own port. **This single reg is what unblocks `card0`.**
+
 2. **Build the display stack `=y`, not `=m`** — the minimal bring-up initramfs loads no modules,
+
    so `CONFIG_DRM`/`DRM_SUN4I`/`SUN6I_DSI`/`SUN8I_MIXER`/`SUN8I_TCON_TOP`/`PANEL_TRIMUI_SMART_PRO_S`
    must be built-in or nothing probes.
 

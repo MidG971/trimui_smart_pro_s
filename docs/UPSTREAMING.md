@@ -22,35 +22,49 @@ series on `linux-sunxi`. His guidance — most of which **validates the approach
 already taken here** — is now binding on our submissions:
 
 - **Base on the latest kernel, never an LTS.** Patches must apply on the latest
+
   `-rc1` (currently **v7.2-rc**) or even `linux-next`, *not* 6.18-LTS. (We already
   forward-ported the whole series to v7.2-rc3 — this is our main structural
   advantage over the 6.18.38-based ut-slayer tree.)
+
 - **Submit as a proper git branch + `git send-email`,** not patch files staged in
+
   a repo. Our `kernel/patches/*.patch` is a *working/staging* format only; the
   actual submission is git commits (English messages, `Signed-off-by:`) routed by
   `scripts/get_maintainer.pl`.
+
 - **Group into small, per-subsystem series.** A 100+-patch dump "makes no friends"
+
   (there's a review bottleneck). pinctrl / clocks / thermal / display each go
   separately.
+
 - **BSP = register lookup only.** Reading undocumented registers from the Allwinner
+
   BSP is fine; BSP *code / approaches* are "far from mainline quality" — don't port
   them. (The acceptable case = reading values/offsets out of the BSP and reimplementing
   cleanly — e.g. our LPDDR4 DRAM params lifted from the vendor boot0, and the CPU-CCU
   register map cross-checked against the BSP mine.)
+
 - **Framing:** "add Trimui Smart Pro S support" / "improve A523 support", not
+
   "mainline bring-up" (the A523 SoC is already supported; board work is mostly
   enabling peripherals in DT + the genuinely-new handheld drivers).
+
 - **Display is not urgent and is sequenced:** the **H616 DE33 support must merge
+
   upstream first**, then A523 DE follows as a clean extension. BSP-derived DE/RCQ
   code is **not upstreamable**. → our DE-v35x adoption is a **local screen-lighting
   path only**; see [DE35-ADOPTION-NOTES.md](DE35-ADOPTION-NOTES.md).
+
 - **Coordinate with the ut-slayer effort — do NOT duplicate.** Andre asked *Juan*
+
   to break out the generic fixes (pinctrl, watchdog restart-priority, AXP717
   poweroff, the RESET_GPIO/mmc-pwrseq `#gpio-cells=3` bug, `ccu_div`
   set_rate_and_parent). Several of those are the ones we **adopted** from his tree
   (our 0024/0025 + the RESET_GPIO config) — so they are **his to upstream**, not
   ours. Our lane = the handheld-specific parts + acting as a second sun55iw3
   tester. Track his fixes; when they merge, they flow into our rebase.
+
 - **Join `#linux-sunxi` on OFTC** for quick direction before starting work.
 
 ## Routing (who gets what)
@@ -68,29 +82,39 @@ Run `scripts/get_maintainer.pl` on each patch; the table is the shape of it.
 ## Submission order (smallest reviewable units first)
 
 1. **Board DTS — minimal boot.** CPU, DRAM, UART console, MMC (microSD + eMMC),
+
    PMIC + regulators, USB2. Plus the board compatible in
    `Documentation/devicetree/bindings/arm/sunxi.yaml`. This is the anchor everything
    else hangs off, and the first thing to land.
+
 2. **Easy peripherals**, each its own small patch once verified on HW:
    - **LRADC keys** — driver already upstream (`sun50i-r329-lradc` variant); needs
+
      the 3 button voltages measured on the device. Likely the quickest win. (Add an
      `allwinner,sun55i-a523-lradc` compatible + `sun50i-r329-lradc` fallback.)
+
    - **LEDC** RGB array, **PWM fan + vibrator**, **GPADC sticks** (rebase onto the
+
      v7.2 gpadc), **WiFi/BT power sequencing** (the DT hooks only — see out-of-tree below).
+
 3. **Adopt in-flight series** rather than duplicating (you're on `linux-sunxi` — track them):
    - **THS thermal** — the existing series is
+
      [iuncuim/Kalashnikov, lore 20260704](https://lore.kernel.org/linux-sunxi/20260704171411.1413349-1-iuncuim@gmail.com/)
      (Andre pointed here explicitly). **Review/respond on the list; do NOT submit our
      own** THS driver. Our contribution is only the `pwm-fan` cooling-map + board zones
      on top, once the driver merges. (We carry ut-slayer's THS as our 0021-0023 for the
      *local* build only.)
+
    - **USB3** (Kalashnikov) — enable `&combophy`/`&dwc3` + the Trimui GMA340 mux on top.
 4. **The big new drivers** — their own series to their subsystems:
    - **Display stack** — **NOT urgent, and sequenced behind H616.** Upstream wants the
+
      **H616 DE33 support merged first**, then A523 DE follows as a clean extension —
      *not* a BSP-derived RCQ port. So upstream = {DSI host variant → combo-PHY → TCON →
      panel} can go early to DRM, but the **DE3.5 mixer/CRTC waits on H616 DE** landing.
      Largest, most novel, longest review — budget for many revisions.
+
    - **Audio codec** → ASoC. **PWM driver** → linux-pwm.
 
 ## Per-submission checklist
@@ -105,6 +129,7 @@ Run `scripts/get_maintainer.pl` on each patch; the table is the shape of it.
 ## Stays out-of-tree (not upstreamable)
 
 - **AIC8800 WiFi/BT** — vendor driver, not upstreamable. Only its DT hooks (`&mmc1`
+
   pwrseq, `&uart1`) ride in with the board; the modules stay in `kernel/aic8800/`.
 
 ## Out of scope — unused on this board
@@ -114,6 +139,7 @@ nothing to submit (see [[Hardware Overview]] / Roadmap "Out of scope"):
 
 - **NPU**, **E906 RISC-V**, **HiFi4 DSP** — present but dormant, no runtime, no mainline driver.
 - **PCIe** (`pcie@4800000`, `allwinner,sunxi-pcie-v210-rc`, 1-lane Gen2) — **`disabled`**
+
   in the vendor DTB. The Trimui's WiFi is **SDIO** (AIC8800), not PCIe, and nothing else
   is wired to it. It shares the `phy@4f00000` Innosilicon combo-PHY with **USB3** — and
   the board uses the *USB3* half, not the PCIe half. So PCIe is not addressed. (If a future
@@ -133,24 +159,37 @@ indefinitely.
 Concrete things reviewers/maintainers actually said to us; bake these into every send:
 
 - **Never overstate upstream status** (korewaChino, issue #1): we once claimed the A523
+
   pipeline was "in drm-misc-next" — it wasn't; we retracted publicly and reworded the
   README. Rule: permalink the *actual* commits; if it's ours, say it's ours; a patch
   that appends a new compatible alongside an upstream one proves it's additive.
+
 - **Patches must apply cleanly** (korewaChino): patch 0005 had a hand-edited hunk
+
   header and failed to apply — regenerate with `diff -u`/`git format-patch`, always
   verify with `git apply --check` on the stated base.
+
 - **Display patches wait for a working display** (Jernej Škrabec, iommu thread
+
   2026-11-10): don't send DE33/display-dependent fixes until the DE33 driver is merged
   *and retested*. Hence: our display series is held until the frame-clock-out fix lands
   (ut-slayer's patches) and is HW-verified — send everything after display works.
+
 - **Expect sashiko-bot AI review**: it flagged real issues (e.g. missing
+
   `cancel_work_sync()` in musb init). Pre-empt it: run the same checks locally.
+
 - **checkpatch --strict clean** before sending: bindings in their own patches, correct
+
   `Signed-off-by:` from the nominal author, no AI/assistant trailers, tabs not spaces,
   ≤75-col commit lines. (Our series was cleaned to this on 2026-11-13/14.)
+
 - **Keep original authorship** (ut-slayer, issue #2): when relaying someone else's
+
   patches, keep their name (`Signed-off-by:`/`Reported-by:`/`Originally-by:`) — he
   explicitly asked and thanked us for it.
+
 - **Test each new -rc on hardware before adopting it** (our own rc2 lesson, 2026-11-14):
+
   v7.4-rc2 boot-loops this board even *vanilla* — upstream regression. Don't rebase onto
   a fresh -rc until it boots the device; stay on the last HW-proven rc otherwise.

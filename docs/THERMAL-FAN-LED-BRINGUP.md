@@ -20,14 +20,20 @@ cold boot):
 
 - **Calibration is correct** (sane ~37-39 °C, not garbage).
 - **The `0023` NPU-channel guard is confirmed** — gpu/npu read a real ~38 °C,
+
   not the false 183 °C that would otherwise trip the 110 °C critical shutdown.
+
 - **`pwm-fan` is now temperature-controlled** (cooling-map on cpul/cpub at
+
   90 °C, `step_wise` governor) instead of running pinned. At a cool idle its
   cooling state is 0.
+
 - Module built with the **local laptop build tree** (`v7.2-rc3`, vermagic
+
   `7.2.0-rc3-dirty` — matches the running kernel), test-loaded clean, deployed.
 
 ### Deploy method (important for reproducibility)
+
 The board DTS in this repo does **not** currently reproduce the *deployed*
 (display-bring-up) DTB — the deployed DTB carries the DE33 `display-engine`
 pipeline and other nodes that the repo board DTS lacks. So rather than rebuild
@@ -39,16 +45,19 @@ record; it is ready to `#include` from the board DTS once the board DTS and the
 deployed display DTB are reconciled.
 
 ## LED ring — power-on indicator (`userspace/led-indicator.{sh,service}`)
+
 The 17-LED WS2812 ring (mainline `sun50i-a100-ledc`, `/sys/class/leds/rgb:indicator-{0..16}`)
 now lights **green at low brightness on boot** as a "device is on" indicator.
 
 - **Known hardware limitation:** only the **left half** of the ring lights. The
+
   lit LEDs show the correct colour, so the bit-timing/data path is fine — the
   dead half is a hardware issue (mid-chain break, or the right-half LEDs on a
   segment/rail that is not enabled), not the driver. `led_count = 17` matches the
   vendor DTB. Full-ring fix needs hands-on probing / the board schematic.
 
 ## Fan — pinned for fine-tuning
+
 The fan PWM is **inverted** (`PWM_POLARITY_INVERSED`); the fan runs at cooling
 state 0 (idle). The mapping direction (hot → more fan) has **not** been verified
 on HW yet. Fan-on trip is currently 90 °C; a cooler-running config would start

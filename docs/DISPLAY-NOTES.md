@@ -32,26 +32,36 @@ drives a panel.
 ### What IS mainline
 
 - **SoC base support** for the sun55iw3 family (A523/A527/T527/H728) landed in
+
   **Linux v6.15** and is being extended (MMC, RGMII, UART, GPU, OPP, etc.).
   Mainline carries everything under the **A523** name (`sun55i-a523`) even though
   the die is shared with T527. [linux-sunxi A523 wiki]
+
 - **DE2 and DE3** display engines are supported by the existing `drm/sun4i`
+
   mixer/TCON stack (older SoCs: A64, H3/H5, H6, R40, D1/T113, etc.).
+
 - **MIPI-DSI host** `sun6i-mipi-dsi` exists in-tree for A31/A64-class and the
+
   D1/T113 combo-PHY variant — but **not** wired up for sun55i.
 
 ### What is IN FLIGHT (but does not cover us)
 
 - **DE33 series** — "drm: sun4i: add Display Engine 3.3 (DE33) support",
+
   originally RFC June 2024 (Ryan Walklin), iterated to v12 (May 2025). Targets
   **H616/H618/H700/T507 only**, and only **RGB / LVDS / DesignWare-HDMI** TCON
   outputs. **No MIPI-DSI host. No A523/T527.** YUV/AFBC/HDMI were split into
   follow-up sets. [LWN 977570, dri-devel v8/v12 threads, patchwork
   20240607110227]
+
 - **Combo D-PHY LVDS** — "drm/sun4i: Support LVDS on D1s/T113 combo D-PHY"
+
   (phy-sun6i-mipi-dphy LVDS mode). Relevant only as a *reference* for how the
   combo PHY is modeled; it is the D1/T113 PHY, not the A523 one. [LWN 1046783]
+
 - Mikhail Kalashnikov is noted on the sunxi wiki as working on **LCD timing
+
   controller + display engine** for A523/H728/A527/T527, but no merged or posted
   DSI-capable series was found as of this writing. [linux-sunxi A523 wiki]
 
@@ -140,11 +150,16 @@ value in mainline. Typical for this class: one ~1.8 V (IOVCC) + one ~2.8–3.3 V
 ### Backlight (PWM channel + pin resolved)
 
 - `backlight0`: `pwms = <&pwm0 0 50000 0>` → phandle **0x109 = `pwm0@2000c00`**
+
   (the main PWM controller, `allwinner,sunxi-pwm-v201`, base 0x02000c00),
   **channel 0**, period **50000 ns** (0xc350) = 20 kHz, polarity normal.
+
 - PWM channel-0 output pin = **PD23** (pinctrl group `pwm0_0@0`,
+
   `function = "pwm0_0"`, drive-strength 10). Sleep state muxes PD23 to gpio_in.
+
 - `default-brightness-level = 0x32` (50 of 0..255), 256-entry linear brightness
+
   table.
 
 ### MIPI init / exit sequences (format decoded)
@@ -156,8 +171,10 @@ value in mainline. Typical for this class: one ~1.8 V (IOVCC) + one ~2.8–3.3 V
 ```
 
 - `dsi_type`: `0x05` = DCS short write, 0 param; `0x15` = DCS short write, 1
+
   param; `0x39` = DCS/generic long write; `0x23`/`0x29` would be generic. In this
   blob only `0x15` (len 2) and `0x39` (len 3..) appear.
+
 - `wait_ms`: post-command delay in ms (almost all `0x00` here).
 - `payload`: first byte = command/register, rest = data.
 
@@ -175,8 +192,10 @@ can be replayed exactly once a DSI host driver exists.
 
 `panel-exit-sequence = <0x5000128 0x5780110>` decodes (same packing, big-endian
 per-word) to:
+
 - `05 00 01 28` → DCS short write, wait 0, len 1, **0x28 = DSPOFF** (display off)
 - `05 78 01 10` → DCS short write, wait **0x78 = 120 ms**, len 1, **0x10 = SLPIN**
+
   (enter sleep)
 
 i.e. standard "display off → sleep in (wait 120 ms)" shutdown.
@@ -199,13 +218,19 @@ Bases from UM §2.1 memory map (confirmed in task brief):
 | **COMBOPHY_DSI1** | `0x05509000` | `phy@5509000` | **our combo D-PHY** |
 
 UM facts:
+
 - **MIPI DSI**: compliant with **MIPI DSI v1.02** + **D-PHY v1.1**, up to
+
   **1.5 Gbit/s/lane**, 4-lane "up to 1280×720@60 and 1920×1200@60" — our 720×1280
   panel is squarely in spec. Pixel formats RGB888/RGB666/RGB666-LP/RGB565. Video
   modes: non-burst sync-pulse / sync-event / burst. (UM §6.2 p757)
+
 - **TCON_LCD1** explicitly "supports MIPI DSI interface with **single link**, up to
+
   1920×1200@60" — matches dsi1 single-link. (UM §6.3 p758)
+
 - **Sequencing note (UM §6.3.3.12)**: in MIPI-DSI mode the **TCON data clock must
+
   be started first**, before DSI. Programming-guideline section is written only for
   TCON_LCD0 but applies structurally.
 
@@ -230,10 +255,14 @@ These are the **register offsets** that gate/mux our pipeline. The in-tree
 | PLL_VIDEO0..3_CTRL | `0x0040/0x0048/0x0050/0x0068` | source PLLs (1.26–2.52 GHz VCO) | feed TCON/PHY muxes |
 
 **Key clock-topology takeaways**
+
 - DSI1 host functional clock comes from **HOSC or PERI0 200/150 MHz** — NOT a
+
   video PLL. (The DSI controller core clock is low-speed; the high-speed lane
   clock is generated in the combo PHY.)
+
 - TCON_LCD1 pixel clock and COMBOPHY_DSI1 byte/lane clock both come from
+
   **PLL_VIDEOx** (×4/×3 taps) — this is where the **62 MHz pixel** and the
   **lane bit clock** are derived. For RGB888 4-lane: lane rate ≈ pixel × 24 / 4 =
   62e6 × 6 ≈ **372 Mbit/s/lane** (well under the 1.5 Gbit/s ceiling). Pick a
@@ -278,47 +307,65 @@ Goal: get a lit, correctly-timed 720×1280 image on MIPI-DSI1. Phased so each st
 is independently testable.
 
 **Phase 0 — prerequisites (not display, but blocking)**
+
 1. Confirm PMIC: is the chip really programmable as AXP717 or genuine AXP2202?
+
    The panel rails (cldo1/cldo4) and their voltages depend on a correct PMIC
    driver. Read live cldo1/cldo4 voltages from vendor FW. (Cross-stream with PMIC
    work.)
+
 2. Confirm a working in-tree **PWM driver** for the sun55i PWM (`pwm0@2000c00`,
+
    PD23). Without it, `pwm-backlight` won't probe. Check whether sun55iw3 PWM is
    covered by `pwm-sun20i`/`pwm-sunxi` upstream; if not, that's a small port.
 
 **Phase 1 — clocks & PHY (the hard, novel part)**
+
 3. Verify/add CCU exports in `allwinner,sun55iw3-ccu` for: DSI1 gate+reset
+
    (0x0B4C bit1/bit17), DSI1_CLK (0x0B28), TCONLCD1 gate+reset+clk
    (0x0B7C bit1/17, 0x0B64), COMBOPHY_DSI1_CLK (0x0B70), DE gate/reset (0x060C),
    DISPLAY0_TOP gate (0x0ABC). Add missing ones.
+
 4. Write the **combo D-PHY driver** for `allwinner,sunxi-dsi-combo-phy1`
+
    (base 0x05509000). This is greenfield for sun55i. Use the D1/T113 combo-PHY
    LVDS series and the BSP `phy@5509000` as references. It must (a) configure DSI
    D-PHY lane timing for ~372 Mbit/s, (b) act as clock provider for displl_hs/ls.
 
 **Phase 2 — DSI host**
+
 5. Port/extend the **MIPI-DSI host** for `dsi1@5508000` (base 0x05508000,
+
    DSI v1.02). Start from `sun6i-mipi-dsi` (A31/A64) — register layout is the
    closest existing match. Implement: host attach (4 lanes, RGB888, video mode),
    LP command transport for the init blob, video-mode timing programming, and the
    "start TCON data clk first" ordering from UM §6.3.3.12.
 
 **Phase 3 — TCON-LCD**
+
 6. Extend `sun4i_tcon` with a **sun55i tcon-lcd compatible** for
+
    `tcon1@5502000` (DSI single-link mode), feeding the DSI host. Wire the
    PLL_VIDEO → TCONLCD1 pixel clock (62 MHz) and DISPLAY0_TOP glue.
 
 **Phase 4 — DE3.5 mixer**
+
 7. Port the **DE3.5 mixer** for `de@5000000` (`display-engine-v350`). Base on the
+
    in-flight DE33 mixer series; diff the register layout against the A523 UM DE
    chapter and the BSP. Hook IOMMU (`<&iommu 5 1>`) and the DE power domain.
 
 **Phase 5 — panel + integration**
+
 8. Panel: either a tiny dedicated `panel-trimui-dsi` driver carrying the decoded
+
    init/exit blob + timings + reset (PD22, 120 ms) + the two regulators, or reuse
    a generic "DSI panel with init-sequence" mechanism. Backlight via existing
    `pwm-backlight`.
+
 9. Assemble the OF graph (de → tcon1 → dsi1 → panel), enable, and validate:
+
    modetest shows 720×1280, image is stable, backlight tracks brightness.
 
 **Recommended first milestone:** clock+PHY+DSI host+TCON far enough to push a
@@ -330,18 +377,29 @@ the novel DSI/PHY work from the larger DE port.
 ## Citations
 
 - linux-sunxi A523 wiki — SoC/display status, v6.15 base, DE33 H616/H700/T507
+
   scope, Kalashnikov display work: https://linux-sunxi.org/A523
+
 - linux-sunxi mainlining effort: https://linux-sunxi.org/Linux_mainlining_effort
 - DE33 series (LWN overview): https://lwn.net/Articles/977570/
 - DE33 RFC v1 (patchwork): https://patchwork.kernel.org/project/linux-arm-kernel/cover/20240607110227.49848-1-ryan@testtoast.com/
 - DE33 later revisions (v8/v12, dri-devel): https://lists.freedesktop.org/archives/dri-devel/2025-May/507950.html
 - Combo D-PHY LVDS series (D1/T113), reference for combo PHY:
+
   https://lwn.net/Articles/1046783/
+
 - sun6i-mipi-dsi + DSI mod clock discussion (D1/T113):
+
   https://www.mail-archive.com/linux-sunxi@googlegroups.com/msg35633.html
+
 - A527/T527 SDK + datasheet/UM release (CNX):
+
   https://www.cnx-software.com/2025/07/07/allwinner-a527-t527-and-a733-datasheets-user-manuals-and-linux-sdk-released/
+
 - A523 User Manual V1.1 (local, Confidential): §2.1 memory map, §2.5 CCU
+
   (clock-register offsets), §5.1 DE p722, §6.2 MIPI DSI p757, §6.3 TCON LCD p758.
+
 - Board DTB: `trimui_smart_pro_source.dts` (panel_0@0, backlight0, dsi1@5508000,
+
   phy@5509000, de@5000000, tcon1@5502000, AXP2202 regulators, pinctrl groups).

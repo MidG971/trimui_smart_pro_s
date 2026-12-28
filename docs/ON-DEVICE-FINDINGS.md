@@ -15,6 +15,7 @@ U-Boot 2018.07. DRAM **1200 MHz / 1 GB** (confirms our U-Boot retarget frequency
 ## Corrections to earlier assumptions (silicon wins)
 
 ### 1. Big-cluster CPU regulator = **axp1530**, not tcs4838
+
 The PMIC bus (`i2c-6` = r_i2c0 / s_twi0) scan shows **0x34 and 0x36 driver-bound; 0x41
 absent**. Kernel probe logs: `axp2101-6-0034: AXP20x variant AXP2202 found` and
 `pmu_ext_core-6-0036: variant AXP1530 found`. The board has three CPU-buck footprints
@@ -23,6 +24,7 @@ absent**. Kernel probe logs: `axp2101-6-0034: AXP20x variant AXP2202 found` and
 `axp1530 dcdc1`** (already mainline: `x-powers,axp1530` in axp20x).
 
 ### 2. Analog sticks come from the gamepad MCUs, **not GPADC**
+
 `trimui_inputd` (the input daemon) has open only: `/dev/uinput`, `/dev/ttyAS5`,
 `/dev/ttyAS7` — **no GPADC fd**. The `TRIMUI Player1` js0 device
 (`/devices/virtual/input/input4` = uinput) carries the whole pad: buttons, **both
@@ -34,6 +36,7 @@ registers but is not the stick source.
 ## Resolved unknowns
 
 - **Gamepad source (the oldest open question):** two serial MCUs on **uart5 @0x2501400**
+
   and **uart7 @0x2501c00**, read by the userspace `trimui_inputd` daemon and published
   as `js0 "TRIMUI Player1"` via **uinput**. Not gpio-keys, not USB-HID. The whole pad —
   D-pad, ABXY, L/R + L2/R2 (analog), L3/R3, **both sticks**, and **rumble** — flows
@@ -42,15 +45,23 @@ registers but is not the stick source.
   `trimui_inputd` on our rootfs as an interim (it needs only the 2 UARTs + uinput, both
   standard), or (b) write a proper **serdev input driver** (reverse-engineer the MCU
   serial protocol).
+
 - **PMIC = AXP2202 @0x34** (main) — settles the long axp717-vs-axp2202 ambiguity.
 - **WiFi/BT = AIC8800D80** (`aicbsp_sdio_probe: matched chip: aic8800d80`) — the "D80 or
+
   DC" is **D80**; our out-of-tree module already targets it.
+
 - **DSI panel model = `er68576`** (`TRIMUI get lcd model:er68576`; cmdline `lcd=er68576`).
 - **Partition map — eMMC = `mmcblk0`:** p1 boot-resource / p2 env / p3 boot / **p4 rootfs
+
   (root)** / p5 boot(backup) / p6 UDISK. **microSD = `mmcblk1`** (~50 GB).
+
 - **UART map:** ttyAS0=uart0@2500000 (console), ttyAS1=uart1@2500400 (BT),
+
   ttyAS5=uart5@2501400, ttyAS7=uart7@2501c00 (gamepad MCUs). earlycon `uart8250,mmio32,0x02500000`.
+
 - Other inputs: LRADC side-keys (`sunxi-keyboard`, lradc@2009800), vibrator, headphone
+
   jack-detect on the codec.
 
 ## Confirmations (assumptions that held)
@@ -73,34 +84,48 @@ registers but is not the stick source.
 
 - **Battery = 5000 mAh** (`charge_full_design=5000000`), live: Charging, 85 %, 4.03 V.
 - **Thermal zones:** cpul / cpub / gpu / npu / ddr, all ~47 °C at idle. **npu temp ==
+
   gpu temp** — on-silicon proof of Chen-Yu's THS review point (the NPU "sensor" is just
   the GPU sensor value). Matches the upstream ths0/ths1 zone structure we rebased onto.
+
 - **GPU ladder** 150–888 MHz (matches `trimui-gpu-opp.dtsi`); vendor uses the `mali_kbase`
+
   r42p0 blob — we use Panfrost.
 
 ## To reconcile / follow up
 
 - **CPU OPP frequency points** differ slightly from our transcription — update
+
   `dts/staging/trimui-cpu-opp.dtsi` to the live vendor ladders:
+
   - little: 408 / 672 / 792 / 936 / **1032 / 1128** / 1224 / 1320 / 1416 MHz
   - big: 408 / 672 / 840 / 1008 / 1200 / 1344 / 1488 / 1584 / 1680 / 1800 / **1992 /
+
     2088 / 2160** MHz (the vendor **does** expose the turbo bins to 2160).
+
 - **AXP2202 vs mainline:** mainline axp20x ships the **axp717** driver — confirm it
+
   covers axp2202 (the vendor calls it axp2202), or add the compatible.
+
 - **eMMC backup** (Phase 2) before any writes.
 - Panel `er68576` timings (we have the vendor DCS init blob).
 
 ## Series impact
 
 **Applied (2026-07-22):**
+
 - ✅ `tcs4838` → **axp1530**: board node replaced, cpu4-7 → `&reg_ext_dcdc1`, patch 0014
   + tcs4838 notes dropped. axp717 PMIC confirmed correct.
 - ✅ **GPADC-joystick dropped**: board `&gpadc`/`&gpadc1` + adc-joystick nodes removed,
+
   patch 0012 dropped (sticks are on the gamepad MCUs, not GPADC).
+
 - ✅ **CPU OPP reconciled** to the live vendor ladders (little 1008/1104 → 1032/1128).
 
 **Pending (needs the datasheet mux + a build host — both unavailable this pass):**
+
 - **uart5 + uart7** for the gamepad MCUs. Pins **confirmed on hardware**: uart5 = **PK17**,
+
   uart7 = **PK13** (single-pin / RX-only — the MCUs stream state to the SoC). Mainline has
   the `uart5`/`uart7` nodes (disabled) and is data-driven pinctrl, so the board just needs
   a `&uart5`/`&uart7` enable + a pinctrl group `pins = "PK17"/"PK13"; allwinner,pinmux = <N>`.
@@ -108,5 +133,7 @@ registers but is not the stick source.
   vendor kernel and the CFG registers read ambiguous; get it from the a523 datasheet Port K
   mux table (or a correct devmem of the PK_CFG regs), then enable + build-verify. The daemon/
   serdev input path is the separate, larger task on top.
+
 - **DTB build-verify** of all the above (axp1530 + GPADC drop + OPP) — the build host was
+
   offline this session; run `make CHECK_DTBS=y` + the board DTB build when it's back.

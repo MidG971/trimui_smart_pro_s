@@ -75,29 +75,44 @@ should make `flip_done` complete ~once per pushed frame → no more 10 s timeout
 flip → live updates, and boot stops stalling.
 
 ### Things to verify on HW (next session)
+
 1. **vblank must be "on" for the CRTC** or `drm_crtc_handle_vblank()` is a no-op / warns. Checked in the
+
    solve: `sun4i_crtc`'s atomic enable/disable already call `drm_crtc_vblank_on()` / `drm_crtc_vblank_off()`
    (upstream, unchanged), and `enable_vblank` arms `TRI_FINISH_ENABLE` — so vblank **is** registered and on;
    the CRTC simply never receives `handle_vblank` because only `VBLANK_INT` drives it today. This is the
    encouraging part: the plumbing exists, the fix just connects the event we actually get.
+
 2. **No double-count**: confirm `VBLANK_INT` genuinely never fires in CPU-IF mode (expected). If it can,
+
    guard so a frame isn't handled twice.
+
 3. **Timestamp/seqno sanity**: TRI_FINISH ≈ frame-done is a fine vblank proxy; watch for `drm` warnings
+
    about vblank time or missed seq.
+
 4. **Rate**: TRI_FINISH fires per pushed frame (~56 fps at the current retrig). That's the effective
+
    refresh; fine for UI. If it's too fast (DDIC heat), `retrig_period_ms` slow-refresh still applies — but
    note in slow-refresh mode flip_done would then only complete at that slower rate.
 
 ### Test plan
+
 - Apply to `drm-display-provisional.patch`, rebuild `sun4i-tcon.ko` (vermagic `7.3.0-rc7-dirty`), deploy +
+
   depmod + reboot into 7.3.
+
 - Pass: `dmesg` shows **no** `flip_done timed out`; boot is fast again; `/proc/interrupts` TRI_FINISH count
+
   climbs; `modetest`/an app can flip and the image animates (not just a held frame); fbcon text appears.
+
 - If flip_done still times out: check (1) above (vblank not registered for the CRTC) — the most likely
+
   follow-up. Cross-reference the A133 Smart Pro work (leow149): same CPU-IF DSI, same per-frame-trigger
   model — their series is the closest upstream precedent for wiring TRI_FINISH → vblank.
 
 ## Why this wasn't hit before
+
 The 7.2 bring-up reached "steady image" via the same re-trigger loop and simply never needed live flips
 (console was quiet, apps that worked didn't block on vblank). 7.3's fbcon/agetty/plymouth do blocking
 atomic commits at boot, which surfaces the missing flip completion as the 10 s stalls.
@@ -109,6 +124,7 @@ and showing a real image, those root causes are addressed (the memory-region fix
 pushes, so the DDIC is no longer starved/drifting). Two of its leads remain live and bear on the work here:
 
 - **TE (tearing-effect) is enabled but unused — strong alternative/again for the vblank source.** The panel
+
   init sends `0x35` SET_TEAR_ON, so the panel emits a per-frame TE pulse, but nothing consumes it (no
   `te-gpios` in DT, no TE IRQ, no wait-for-TE). TE is the panel's own "frame done / ready for next" strobe —
   a cleaner vblank/flip source than the host-side TRI_FINISH, and the canonical way to push tearing-free
@@ -122,7 +138,9 @@ pushes, so the DDIC is no longer starved/drifting). Two of its leads remain live
   *in-band over the DSI link*; if the residual CRT-lines/tearing need it later, that's a TCON/sun6i-dsi
   CPU-IF TE-source *register* question — `lcd_dsi_te` in the BSP — not a GPIO, and separate from fixing
   flip_done.)
+
 - **Porches / AC frame-inversion (CRT-lines).** The panel is `MIPI_DSI_MODE_VIDEO`; the residual greyish
+
   "CRT lines" may be the LCD not completing AC frame/line inversion within an under-sized vblank. Current
   timing: `htotal 776` (hfp 32 / hsync 6 / hbp 18), `vtotal 1314` (vfp 16 / vsync 2 / vbp 34). Worth trying
   a larger vblank (bump vbp/vfp) on HW once flips land, and cross-checking the stock BSP `disp` porch/VCOM
@@ -134,6 +152,9 @@ the proven setting. The standalone `kernel/drivers/panel-trimui-smart-pro-s.c` c
 `..._VIDEO_BURST`; synced to non-burst 2026-10-14.
 
 ## Related
+
 - `kernel/harvest-sun55i-de/drm-display-provisional.patch` (the solve; `sun4i_tcon_handler`,
+
   `sun4i_tcon_retrig_timer`, `sun4i_tcon0_cpu_if_arm`)
+
 - `docs/pistes_again.md` (DDIC-level symptom analysis), `docs/DISPLAY-PORT-STATUS.md`, `docs/DE33-ADOPTION-NOTES.md`

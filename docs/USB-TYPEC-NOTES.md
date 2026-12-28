@@ -57,9 +57,12 @@ usb-pd@4e {
 ## Staging / order of work
 
 1. **Now (no display needed):** USB2 data + USB-PD charging on the "usb/dp" port work
+
    with only the husb311/RT1711H TCPC — upstream, no driver to write.
+
 2. **USB3 host:** adopt the upstream A523 USB3 series when it merges (`trimui-usb3.dtsi`).
 3. **DP-out (Phase 6+):** gated on two of our own pieces — the **ps8743 mux driver** and
+
    the **A523 DP/eDP source** driver — plus the Type-C/DP-altmode glue. It rides on the
    display bring-up; the internal MIPI-DSI panel stays the priority.
    **Full plan + port/charging map: [DP-ALTMODE-NOTES](DP-ALTMODE-NOTES.md).**

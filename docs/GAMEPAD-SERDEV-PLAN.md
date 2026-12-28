@@ -64,11 +64,18 @@ naming per the Krzysztof conventions, and keep the posting terse with HW results
 
 1. **Skeleton (2026-09-25, offline)** — serdev driver + DT nodes drafted; frame-sync + logging only.
 2. **Protocol reverse-engineering** — with no serdev child bound, the raw tty was read one capture
+
    per held control (`stty -F /dev/ttyAS5 19200 raw`; `cat` per button/axis), analysed offline into
    a protocol map (frame length, sync byte/offset, per-button byte/bit, per-axis byte/range).
+
 3. **Fill** — the map was transcribed into the per-UART frame descriptors + button/axis tables, with
+
    Xbox-style `BTN_`/`ABS_` codes.
+
 4. **Single-pad merge (2026-10-01)** — the kref'd singleton `input_dev` replaced the two-device
+
    approach.
+
 5. **FF/rumble + persistence** — rumble wired to the PWM motor, module installed + depmod'd for
+
    auto-load; verified on hardware.

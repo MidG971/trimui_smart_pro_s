@@ -63,13 +63,19 @@ DE3.5 (mixer/CRTC) ──► TCON3 ──► A523 eDP/DP source ──► ps8743
 ## Critical path / ordering
 
 1. **Internal panel + DE3.5 must be lit first** — DP-out shares the display engine;
+
    no point until DE→TCON→DRM is a working device. (This is why DP-out sits behind
    the internal screen.)
+
 2. **eDP/DP source driver (#1)** — the long pole: probe + AUX + link training vs a
+
    real sink.
+
 3. **TCON3 + DE second CRTC (#2, #3)** — so the DE can feed the DP source.
 4. **ps8743 mux (#4) + Type-C DP alt-mode glue (#5)** — so a plugged cable routes
+
    lanes + delivers HPD.
+
 5. **DT (#6)** ties it together.
 
 ---
@@ -77,13 +83,18 @@ DE3.5 (mixer/CRTC) ──► TCON3 ──► A523 eDP/DP source ──► ps8743
 ## Milestone ladder (how you know each step works)
 
 1. Plug DP cable → `dmesg` shows the TCPM **enter DP Alt Mode** (SVID `0xff01`) —
+
    works today-ish (husb311 upstream).
+
 2. **Mux switches** orientation on plug (ps8743 driver bound).
 3. DP source gets **HPD**, reads **EDID** over AUX → monitor modes appear.
 4. **Link training** succeeds → a `DP-1`/`eDP` connector goes `connected` in
+
    `/sys/class/drm/`.
+
 5. `modetest` a solid pattern to the DP connector → **pixels on the TV**.
 6. Compositor / RetroArch outputs the game to the external connector (GPU/Panfrost
+
    already upstream → once the connector exists this is userspace config).
 
 ---

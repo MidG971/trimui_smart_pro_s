@@ -13,13 +13,19 @@ branch + `git send-email`, small per-subsystem series, BSP = register lookup onl
 tolerate-missing-reset, and the `mfd: axp20x` poweroff/restart — all standalone, on a current -rc.
 
 **Gated / coordinate first:**
+
 - **CPU-CCU / cpufreq** — adopt Andre Przywara's A523/T527 CPU-CCU (v3, not yet merged); drop our
+
   out-of-tree 0014–0020 when it lands. The PLL-lock poll must use
   `readl_relaxed_poll_timeout_atomic()` (merged `clk-for-7.4`) — likely the real big-cluster-hang
   fix. HW results go in as a *report*, not `Tested-by`, unless personally verified.
+
 - **Thermal** — don't submit our own; follow Kalashnikov's A523 THS (two nvmem cells) and add only
+
   our board's `pwm-fan` cooling-map on top when it merges.
+
 - **Display (DSI/DE33)** — not submission-ready: colour (YUV↔RGB) and the panel-IC **heat** are
+
   open, and it must land as the *whole chain* (bindings + driver) coordinated with the in-flight
   H616 DE33 rework, not as a reverse-engineered binding ahead of a working driver. A 2026-10-09 HW
   test showed the A523 DE latches via **direct AHB**, so the upstream form drops the BSP RCQ engine.
@@ -30,16 +36,27 @@ tolerate-missing-reset, and the `mfd: axp20x` poweroff/restart — all standalon
 
 - Binding **header filename must match the compatible** string.
 - Clock/reset **indices are ABI**: start at 0/1, contiguous, no placeholder IDs for unexposed clocks
+
   (number those only in the driver's private header).
+
 - Per-variant constraints go **inside `allOf:`**, not a bare top-level `if:`; keep compatible enums
+
   sorted.
+
 - CCU style: `0`-suffix single instances; mark DMA/MMC/NOR-backing bus clocks `CLK_IS_CRITICAL`;
+
   `const` reset maps; P-only helpers for no-M clocks.
+
 - I2C pin groups: `/omit-if-no-ref/` with `allwinner,pinmux=<2>`, `drive-strength=<10>`,
+
   `bias-pull-up` — match the upstream `sun55i-a523.dtsi` pattern to avoid duplicate-node conflicts.
+
 - Pinctrl: keep the `interrupts` array on the upstream convention; `.irq_banks` must equal the DT
+
   interrupt count exactly (a too-small value silently kills GPIO IRQs on the top bank).
+
 - Boot: some A523 clock + PRCM controls are secure-by-default — BL31 must open the security switches
+
   (in TF-A, not SCMI) before Linux can use them.
 
 ## History — the 2026-09 display/PWM scorecard
