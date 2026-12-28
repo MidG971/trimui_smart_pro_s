@@ -974,4 +974,5 @@
 
 #include "trimui-de-reconcile.dtsi"
 #include "trimui-panel.dtsi"
+#include "staging/trimui-thermal.dtsi"	/* THS zones + pwm-fan cooling-maps (local 0021-0023 driver) */
 
