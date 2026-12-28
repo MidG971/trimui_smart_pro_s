@@ -1,0 +1,10 @@
+--- /tmp/axp20x.c.orig	2026-12-28 10:34:29.476666840 +0000
++++ drivers/mfd/axp20x.c	2026-12-28 10:34:29.499666589 +0000
+@@ -1059,6 +1059,7 @@
+ 	/* AXP323 is sometimes paired with AXP717 as sub-PMIC */
+ 	MFD_CELL_BASIC("axp20x-regulator", NULL, NULL, 0, 1),
+ 	MFD_CELL_RES("axp313a-pek", axp313a_pek_resources),
++	MFD_CELL_OF("leds-axp20x", NULL, NULL, 0, 0, "x-powers,axp813-charger-led"),
+ };
+ 
+ static struct mfd_cell axp717_cells[] = {

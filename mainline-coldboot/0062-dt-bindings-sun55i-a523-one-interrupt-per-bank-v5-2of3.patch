@@ -1,0 +1,34 @@
+
+diff --git a/Documentation/devicetree/bindings/pinctrl/allwinner,sun55i-a523-pinctrl.yaml b/Documentation/devicetree/bindings/pinctrl/allwinner,sun55i-a523-pinctrl.yaml
+index d7d0ba32ced4..c04b04acf6e4 100644
+--- a/Documentation/devicetree/bindings/pinctrl/allwinner,sun55i-a523-pinctrl.yaml
++++ b/Documentation/devicetree/bindings/pinctrl/allwinner,sun55i-a523-pinctrl.yaml
+@@ -36,7 +36,7 @@ properties:
+ 
+   interrupts:
+     minItems: 2
+-    maxItems: 11
++    maxItems: 10
+     description:
+       One interrupt per external interrupt bank supported on the
+       controller, sorted by bank number ascending order.
+@@ -63,7 +63,7 @@ properties:
+       bank found in the controller
+     $ref: /schemas/types.yaml#/definitions/uint32-array
+     minItems: 2
+-    maxItems: 11
++    maxItems: 10
+ 
+ patternProperties:
+   # It's pretty scary, but the basic idea is that:
+@@ -133,8 +133,8 @@ allOf:
+     then:
+       properties:
+         interrupts:
+-          minItems: 11
+-          maxItems: 11
++          minItems: 10
++          maxItems: 10
+ 
+   - if:
+       properties:

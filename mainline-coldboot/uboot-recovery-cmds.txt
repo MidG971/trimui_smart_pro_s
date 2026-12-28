@@ -1,0 +1,12 @@
+# Once U-Boot prompt (=>) is reached after interrupting autoboot:
+setenv bootdelay 10
+saveenv
+ext4ls mmc 1:6 /kexec/
+# if a good fit exists (e.g. boot-opp11.fit), boot it manually:
+#   ext4load mmc 1:6 0x42000000 /kexec/boot-opp11.fit ; bootm 0x42000000
+# else load the corrected opp12 fit over serial (ymodem) at higher baud:
+#   baud 1500000   (then set laptop side to 1500000 too)
+#   loady 0x42000000  (send boot-opp12.fit via ymodem)
+#   ext4write mmc 1:6 0x42000000 /kexec/boot.fit <size>  (or keep in RAM and bootm)
+#   bootm 0x42000000
+printenv bootdelay
