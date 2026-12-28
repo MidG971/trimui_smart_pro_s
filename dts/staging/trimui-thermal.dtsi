@@ -74,11 +74,10 @@
 			};
 
 			cooling-maps {
-				/* pwm-fan is INVERTED: pwm 255 = off, pwm 0 = full speed, and
-				 * cooling-levels[state] is the pwm written for that state, so the
-				 * table in the board DTS is descending (state 0 = off). */
-				map-fan1 { trip = <&cpul_fan1>; cooling-device = <&pwm_fan 8 8>; };	/* ~25% */
-				map-fan2 { trip = <&cpul_fan2>; cooling-device = <&pwm_fan 16 16>; };	/* ~50% */
+				/* pwm-fan is NOT inverted (HW-verified): pwm 0 = off, 255 = full.
+				 * cooling-levels ascend, state 0 = lowest spin (~40/255). */
+				map-fan1 { trip = <&cpul_fan1>; cooling-device = <&pwm_fan 10 10>; };	/* ~40% */
+				map-fan2 { trip = <&cpul_fan2>; cooling-device = <&pwm_fan 20 20>; };	/* ~70% */
 				map-fan3 { trip = <&cpul_fan3>; cooling-device = <&pwm_fan 31 31>; };	/* 100% */
 			};
 		};
