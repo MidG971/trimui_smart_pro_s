@@ -30,6 +30,24 @@ Mainline Linux bring-up for the **Trimui Smart Pro S** retro-gaming handheld
 
 ## Where things stand
 
+> ## 🔄 2026-12-28 — current state (supersedes the 2026-11 notes below)
+> The device now runs a **custom v7.4.0-rc4-based build ("opp14")** booted from eMMC, with the
+> **display fully working on hardware** (fb0, 720×1280 panel streaming at ~56–63 Hz, games
+> render — see `docs/HW-VERIFY-*` and the `fb64-*` screenshots). **Charge LED is fixed**
+> (`axp20x-chgarger-led` registers; patches `0060`+`0064`). A **6/6-cell torture matrix is clean**
+> (ambient 24 °C, max ~50.7 °C at full load, no throttle — scale in
+> `mainline-coldboot/torture/TEMPS-VS-LOAD.md`). 5 thermal zones, temperature-controlled
+> `pwm-fan`, 17× RGB ring LEDs, WiFi, zram, battery gauge all live. **Known open bugs:**
+> **warm reboot hangs** (data abort in the PSCI/ATF restart path — cold boots only), and
+> **USB plug/unplug causes a full PMIC cold reset** (root-cause in progress via the AXP717
+> datasheet: REG `0x21` PWROFF-status latch to read after the next event; REG `0x23` DCDC
+> UVP/OVP poweroff enable is the prime suspect; AXP717 type-C CC regs `0xe1–0xe7` now in-tree
+> via Chen-Yu Tsai's patch, saved as `0065`). Staged for the next build (opp15): upstream patches
+> `0061–0063` (pinctrl v5 A523 hunks, dt-bindings, leow149 AXP717 charge-current). The upstream
+> **THS switch-over** (drop local `0021–0023`) waits on Kalashnikov's A523 THS series merging.
+> U-Boot `bootdelay=10` saved; games-SD `boot.fit` is the proven recovery image
+> (`mainline-coldboot/uboot-recovery-cmds.txt`).
+
 **🎉 Mainline Linux boots on the device — all the way to an interactive shell.** The full
 chain works on real silicon: **BROM → SPL → BL31 → U-Boot → distro-boot → Linux (v7.2-rc3)
 → busybox shell** (over a UART on PB9/PB10). Working today: 8× Cortex-A55 **SMP**, **DRAM**
