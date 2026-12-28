@@ -3,6 +3,11 @@
 
 # Trimui Smart Pro S — Mainline Porting Notes
 
+> **2026-12-28:** this file is the hardware *truth table* (largely pre-arrival, firmware-mined).
+> For the **current HW-validated status** (opp14 build, display/charge-LED/torture results, open
+> bugs: warm-reboot hang + USB plug/unplug cold reset) see the **README** "Where things stand" block
+> and the [wiki Status](https://github.com/MidG971/trimui_smart_pro_s/wiki/Status).
+
 Status board: **A523-PRO2-AXP717C** · SoC **Allwinner A523 (sun55iw3p1)** · model TG5050.
 Authoritative hardware reference: decompiled vendor DTB → `trimui_smart_pro_source.dts`
 (model `sun55iw3`, board `A523\0A523-PRO2-AXP717C`, compatible `allwinner,a523 / arm,sun55iw3p1`).

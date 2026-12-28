@@ -3,6 +3,10 @@
 
 # Firmware mining results — pre-arrival (2026-06-04)
 
+> **Note (2026-12-28):** historical pre-hardware mining, superseded where marked by on-device
+> verification — see the README "Where things stand" block and the
+> [wiki Status](https://github.com/MidG971/trimui_smart_pro_s/wiki/Status) for current state.
+
 Source: stock firmware `trimui_tg5050_20251218_v1.0.1` (`IMAGEWTY` Allwinner image).
 The rootfs is stored **uncompressed/plaintext** inside the `.awimg`, so facts below
 were string-mined directly (no device needed). Cross-checked against the decompiled
