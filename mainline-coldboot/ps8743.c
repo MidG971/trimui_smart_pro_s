@@ -2,12 +2,9 @@
 /*
  * Parade PS8743 USB3/DP mux + orientation switch driver (A523 Trimui "usb/dp" port)
  *
- * Modelled on drivers/usb/typec/mux/ps883x.c. The PS8743 sits between the
- * SoC's combo PHY / DP source and the USB-C connector: it routes the
- * SuperSpeed lanes to USB3 or DP depending on the alt-mode pin assignment,
- * and flips orientation.
- *
- * Register offsets marked TODO need the PS8743 datasheet (not yet in docs/).
+ * Register map from the PS8742 datasheet (docs/hcx_1717385596000.pdf, PS8743 is
+ * the same family, chip ID 0x41/0x87) and the Chromium EC ps874x driver
+ * (docs/usb_mux_ps874x.[ch]).
  *
  * Copyright (C) 2026 Midgy BALON
  */
@@ -21,19 +18,27 @@
 #include <linux/usb/typec_dp.h>
 #include <linux/usb/typec_mux.h>
 
-/* TODO: confirm against the PS8743 datasheet */
-#define PS8743_REG_MODE			0x00	/* port mode / lane routing */
-#define PS8743_MODE_USB3		0x00
-#define PS8743_MODE_DP			BIT(0)
-#define PS8743_MODE_USB3_DP		BIT(1)
-#define PS8743_REG_ORIENTATION		0x01	/* orientation switch */
-#define PS8743_ORIENTATION_NORMAL	0x00
-#define PS8743_ORIENTATION_FLIPPED	BIT(0)
+#define PS8743_REG_MODE			0x00
+#define PS8743_MODE_POLARITY_INVERTED	BIT(2)
+#define PS8743_MODE_FLIP_PIN_ENABLED	BIT(3)
+#define PS8743_MODE_USB_ENABLED		BIT(4)
+#define PS8743_MODE_CE_USB_ENABLED	BIT(5)
+#define PS8743_MODE_DP_ENABLED		BIT(6)
+#define PS8743_MODE_CE_DP_ENABLED	BIT(7)
+
+#define PS8743_REG_STATUS		0x09
+#define PS8743_STATUS_POLARITY_INVERTED	BIT(2)
+#define PS8743_STATUS_USB_ENABLED	BIT(3)
+#define PS8743_STATUS_DP_ENABLED	BIT(4)
+#define PS8743_STATUS_HPD_ASSERTED	BIT(7)
+
+#define PS8743_REG_CHIP_ID1		0xf2
+#define PS8743_REG_CHIP_ID2		0xf3
 
 static const struct regmap_config ps8743_regmap_config = {
 	.reg_bits = 8,
 	.val_bits = 8,
-	.max_register = 0x01,
+	.max_register = 0xf3,
 };
 
 struct ps8743 {
@@ -41,26 +46,37 @@ struct ps8743 {
 	struct regmap *regmap;
 	struct typec_switch_dev *sw;
 	struct typec_mux_dev *mux;
-	struct mutex lock;	/* serialize mode/orientation updates */
-	enum typec_orientation orientation;
+	struct mutex lock;	/* serialize mode updates */
+	bool flipped;
 };
 
-static int ps8743_set_orientation(struct ps8743 *ps8743)
+static int ps8743_write_mode(struct ps8743 *ps8743, bool usb, bool dp)
 {
-	unsigned int val = (ps8743->orientation == TYPEC_ORIENTATION_REVERSE)
-		? PS8743_ORIENTATION_FLIPPED : PS8743_ORIENTATION_NORMAL;
+	unsigned int val = PS8743_MODE_FLIP_PIN_ENABLED;
 
-	return regmap_write(ps8743->regmap, PS8743_REG_ORIENTATION, val);
+	if (usb)
+		val |= PS8743_MODE_USB_ENABLED | PS8743_MODE_CE_USB_ENABLED;
+	if (dp)
+		val |= PS8743_MODE_DP_ENABLED | PS8743_MODE_CE_DP_ENABLED;
+	if (ps8743->flipped)
+		val |= PS8743_MODE_POLARITY_INVERTED;
+
+	return regmap_write(ps8743->regmap, PS8743_REG_MODE, val);
 }
 
 static int ps8743_sw_set(struct typec_switch_dev *sw, enum typec_orientation orientation)
 {
 	struct ps8743 *ps8743 = typec_switch_get_drvdata(sw);
+	bool flipped = (orientation == TYPEC_ORIENTATION_REVERSE);
 	int ret;
 
 	mutex_lock(&ps8743->lock);
-	ps8743->orientation = orientation;
-	ret = ps8743_set_orientation(ps8743);
+	if (ps8743->flipped != flipped) {
+		ps8743->flipped = flipped;
+		ret = ps8743_write_mode(ps8743, true, true);
+	} else {
+		ret = 0;
+	}
 	mutex_unlock(&ps8743->lock);
 
 	return ret;
@@ -69,23 +85,14 @@ static int ps8743_sw_set(struct typec_switch_dev *sw, enum typec_orientation ori
 static int ps8743_mux_set(struct typec_mux_dev *mux, struct typec_mux_state *state)
 {
 	struct ps8743 *ps8743 = typec_mux_get_drvdata(mux);
-	unsigned int mode;
+	bool usb = true, dp = false;
 	int ret;
 
-	switch (state->alt->svid) {
-	case USB_TYPEC_DP_SID:
-		/* pin D = 2-lane DP only; C/E = USB3 + 4-lane DP */
-		mode = (state->mode == TYPEC_DP_STATE_D) ? PS8743_MODE_DP : PS8743_MODE_USB3_DP;
-		break;
-	default:
-		mode = PS8743_MODE_USB3;
-		break;
-	}
+	if (state->alt && state->alt->svid == USB_TYPEC_DP_SID)
+		dp = true;	/* any DP pin config carries DP on the mux */
 
 	mutex_lock(&ps8743->lock);
-	ret = regmap_write(ps8743->regmap, PS8743_REG_MODE, mode);
-	if (!ret)
-		ret = ps8743_set_orientation(ps8743);
+	ret = ps8743_write_mode(ps8743, usb, dp);
 	mutex_unlock(&ps8743->lock);
 
 	return ret;
@@ -96,6 +103,7 @@ static int ps8743_probe(struct i2c_client *client)
 	struct ps8743 *ps8743;
 	struct typec_switch_desc sw_desc = { };
 	struct typec_mux_desc mux_desc = { };
+	unsigned int id1, id2;
 	int ret;
 
 	ps8743 = devm_kzalloc(&client->dev, sizeof(*ps8743), GFP_KERNEL);
@@ -106,6 +114,13 @@ static int ps8743_probe(struct i2c_client *client)
 	ps8743->regmap = devm_regmap_init_i2c(client, &ps8743_regmap_config);
 	if (IS_ERR(ps8743->regmap))
 		return PTR_ERR(ps8743->regmap);
+
+	ret = regmap_read(ps8743->regmap, PS8743_REG_CHIP_ID1, &id1);
+	if (!ret)
+		ret = regmap_read(ps8743->regmap, PS8743_REG_CHIP_ID2, &id2);
+	if (ret)
+		return ret;
+	dev_info(&client->dev, "PS8743 chip id 0x%02x%02x\n", id1, id2);
 
 	mutex_init(&ps8743->lock);
 	i2c_set_clientdata(client, ps8743);
