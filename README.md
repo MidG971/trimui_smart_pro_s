@@ -16,12 +16,10 @@ Mainline Linux bring-up for the **Trimui Smart Pro S** retro-gaming handheld
 [Building](https://github.com/MidG971/trimui_smart_pro_s/wiki/Building)
 
 > ## ⚠️ Experimental — use at your own risk
-> This is an **active bring-up effort**, not production firmware. It now **boots mainline
-> Linux to a shell on real hardware** with **WiFi + Bluetooth, storage, PMIC/battery, USB2 host,
-> the GPU, and the input/audio/peripheral subsystems working**, and the **display pipeline now
-> lights the panel on hardware** (a full-screen image at the stock 62 MHz) — though it is **not yet
-> robust or upstream-clean**: colour still has a **YUV↔RGB** conversion to resolve, plus
-> a panel-IC **heat** issue to tame and upstream submission, and the device tree may still change. Flashing or FEL-booting
+> This is an **active bring-up effort**, not production firmware. It **boots mainline Linux on real
+> hardware** with **WiFi + Bluetooth, storage, PMIC/battery, USB2 host, the GPU, the full input/audio/
+> peripheral stack, and the display fully working** (games render) — though it is **not yet
+> upstream-clean**, and the device tree may still change. Flashing or FEL-booting
 > custom firmware **can permanently brick your
 > device**, corrupt data, or damage hardware. **No warranty, no liability — you use
 > this entirely at your own risk.** Back up your stock firmware first. Booting from
@@ -30,23 +28,39 @@ Mainline Linux bring-up for the **Trimui Smart Pro S** retro-gaming handheld
 
 ## Where things stand
 
-> ## 🔄 2026-12-28 — current state (supersedes the 2026-11 notes below)
-> The device now runs a **custom v7.4.0-rc4-based build ("opp14")** booted from eMMC, with the
-> **display fully working on hardware** (fb0, 720×1280 panel streaming at ~56–63 Hz, games
-> render — see `docs/HW-VERIFY-*` and the `fb64-*` screenshots). **Charge LED is fixed**
-> (`axp20x-chgarger-led` registers; patches `0060`+`0064`). A **6/6-cell torture matrix is clean**
-> (ambient 24 °C, max ~50.7 °C at full load, no throttle — scale in
-> `mainline-coldboot/torture/TEMPS-VS-LOAD.md`). 5 thermal zones, temperature-controlled
-> `pwm-fan`, 17× RGB ring LEDs, WiFi, zram, battery gauge all live. **Known open bugs:**
-> **warm reboot hangs** (data abort in the PSCI/ATF restart path — cold boots only), and
-> **USB plug/unplug causes a full PMIC cold reset** (root-cause in progress via the AXP717
-> datasheet: REG `0x21` PWROFF-status latch to read after the next event; REG `0x23` DCDC
-> UVP/OVP poweroff enable is the prime suspect; AXP717 type-C CC regs `0xe1–0xe7` now in-tree
-> via Chen-Yu Tsai's patch, saved as `0065`). Staged for the next build (opp15): upstream patches
-> `0061–0063` (pinctrl v5 A523 hunks, dt-bindings, leow149 AXP717 charge-current). The upstream
-> **THS switch-over** (drop local `0021–0023`) waits on Kalashnikov's A523 THS series merging.
-> U-Boot `bootdelay=10` saved; games-SD `boot.fit` is the proven recovery image
-> (`mainline-coldboot/uboot-recovery-cmds.txt`).
+**2026-12-28 — the device runs a custom v7.4.0-rc4-based build ("opp14") from eMMC, with the display
+fully working and games rendering.** Full component chart in the
+[wiki Status](https://github.com/MidG971/trimui_smart_pro_s/wiki/Status).
+
+**Working on hardware:**
+
+- **Display** — fb0, 720×1280 panel streaming ~56–63 Hz, games render
+- **Both CPU clusters** — DVFS scaling, verified at 1800/2160 MHz under torture
+- **Thermals** — 5 THS zones + temperature-controlled `pwm-fan`; torture matrix 6/6 clean
+
+  (max ~50.7 °C @ 24 °C ambient, no throttle — `mainline-coldboot/torture/TEMPS-VS-LOAD.md`)
+
+- **Charge LED** — fixed (`axp20x-chgarger-led`, patches `0060`+`0064`)
+- **WiFi + Bluetooth** (AIC8800), storage (SD + eMMC), PMIC/battery gauge, USB2 host, Mali-G57 GPU,
+
+  gamepad (rumble), analog audio + mic, RGB ring, vibrator, RTC, zram
+
+**Open bugs:**
+
+- **Warm reboot hangs** — data abort in the PSCI/ATF restart path; cold boots only
+- **USB plug/unplug = full PMIC cold reset** — AXP717 root-cause in progress (REG `0x21` PWROFF-status
+
+  latch; REG `0x23` DCDC UVP/OVP poweroff enable is the prime suspect; type-C CC regs `0xe1–0xe7`
+  in-tree via `0065`)
+
+**Next (opp15):**
+
+- Re-apply upstream patches `0061–0063` (pinctrl v5 A523 hunks, dt-bindings, leow149 AXP717 ccc), rebuild, reflash
+- THS switch-over to Kalashnikov's upstream A523 series on merge (drop local `0021–0023`)
+- U-Boot `bootdelay=10` saved; games-SD `boot.fit` is the proven recovery image (`mainline-coldboot/uboot-recovery-cmds.txt`)
+
+<details>
+<summary><b>History — how it got here (2026-08 → 2026-11, superseded details)</b></summary>
 
 **🎉 Mainline Linux boots on the device — all the way to an interactive shell.** The full
 chain works on real silicon: **BROM → SPL → BL31 → U-Boot → distro-boot → Linux (v7.2-rc3)
@@ -122,6 +136,8 @@ progress.
 **Display — SOLVED (2026-12-28).** The panel is fully working on hardware: fb0, 720×1280
 streaming ~56–63 Hz, games render (the earlier colour / panel-heat issues are resolved). What
 remains is clean upstreaming, not function.
+
+</details>
 
 > **Upstream status (read this first).** The A523 display support here is **ours — it is not in
 > mainline.** It builds on mainline's generic `sun4i` DRM drivers (`sun4i_tcon.c`,
