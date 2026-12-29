@@ -674,6 +674,14 @@
 	pinctrl-0 = <&i2c5_pb_pins>;
 	status = "okay";
 
+	/* USB3/DP mux between the combo PHY / DP source and the usb/dp connector.
+	 * Powered from the always-on vcc33-usb rails (see reg_cldo2/aldo2). */
+	ps8743: usb-dp-mux@11 {
+		compatible = "parade,ps8743";
+		reg = <0x11>;
+		orientation-switch;
+	};
+
 	usb_pd: usb-pd@4e {
 		compatible = "hynetek,husb311", "richtek,rt1711h";
 		reg = <0x4e>;
